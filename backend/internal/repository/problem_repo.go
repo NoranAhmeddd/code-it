@@ -49,6 +49,9 @@ func (r *ProblemRepository) GetAllProblems(ctx context.Context) ([]model.Problem
 }
 
 func (r *ProblemRepository) GetProblemsFiltered(ctx context.Context, statusFilter string) ([]model.Problem, error) {
+	if r == nil || r.db == nil {
+		return nil, ErrNilDB
+	}
 	query := `
 		SELECT
 			p.problem_id,
@@ -156,6 +159,9 @@ func (r *ProblemRepository) GetProblemsFiltered(ctx context.Context, statusFilte
 }
 
 func (r *ProblemRepository) GetProblemByIdentifier(ctx context.Context, idOrCode string) (*model.Problem, error) {
+	if r == nil || r.db == nil {
+		return nil, ErrNilDB
+	}
 	query := `
 		SELECT TOP 1
 			p.problem_id,
