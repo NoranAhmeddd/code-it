@@ -36,3 +36,17 @@ type CreateSubmissionRequest struct {
 	Language    string  `json:"language"`
 	SourceCode  string  `json:"source_code"`
 }
+
+type JudgeSubmissionRequest struct {
+	Verdict         string  `json:"verdict"`
+	ExecutionTimeMS *int    `json:"execution_time_ms,omitempty"`
+	MemoryUsedKB    *int64  `json:"memory_used_kb,omitempty"`
+	PassedTestCases int     `json:"passed_test_cases"`
+	TotalTestCases  int     `json:"total_test_cases"`
+	JudgedAt        *string `json:"judged_at,omitempty"`
+}
+
+type JudgeSubmissionResponse struct {
+	Submission *Submission               `json:"submission"`
+	Standings  *ContestStandingsResponse `json:"standings,omitempty"`
+}

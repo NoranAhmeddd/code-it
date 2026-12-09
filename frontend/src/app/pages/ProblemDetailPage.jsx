@@ -1,6 +1,6 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useParams, Link } from "@/app/router-compat";
-import mockData from "../data/mockData";
+import api from "../services/api";
 import { useSubmission } from "../hooks/useSubmission";
 import { useApp } from "../context/AppContext";
 import { getRatingColor } from "../utils/helpers";
@@ -13,16 +13,48 @@ import {
   HardDrive,
   Check,
   Copy,
-  Bookmark,
   Star,
+  AlertCircle,
 } from "lucide-react";
 
 export default function ProblemDetailPage() {
   const { id } = useParams();
-  const { favorites, toggleFavorite, problems: customProblems } = useApp();
-  const allProblems = customProblems?.length ? customProblems : mockData.problems;
-  const problem = allProblems.find((p) => p.id === id) || mockData.problems[0];
-  const isFavorite = favorites?.includes(problem.id);
+  const { currentUser, favorites, toggleFavorite, problems: customProblems } = useApp();
+  const viewerUsername = currentUser?.username || "";
+
+  const [problem, setProblem] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [reloadTick, setReloadTick] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    setError(null);
+
+    api
+      .getProblem(id, { user: viewerUsername, signal: controller.signal })
+      .then((fetched) => {
+        if (fetched) {
+          setProblem(fetched);
+        } else {
+          const localMatch = customProblems?.find(
+            (p) => p.id === id && p.isCustom,
+          );
+          setProblem(localMatch || null);
+        }
+        setLoading(false);
+      })
+      .catch((err) => {
+        if (err.name === "AbortError") return;
+        setError(err.message || "Failed to load problem details.");
+        setLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [id, viewerUsername, customProblems, reloadTick]);
+
+  const isFavorite = problem ? favorites?.includes(problem.id) : false;
 
   const [language, setLanguage] = useState("C++");
   const [code, setCode] = useState(
@@ -68,6 +100,60 @@ int main() {
     setCopiedIndex(idx);
     setTimeout(() => setCopiedIndex(null), 1500);
   };
+
+  if (loading) {
+    return (
+      <div className="max-w-7xl mx-auto px-4 py-16 text-center text-xs font-mono text-slate-400">
+        Loading problem {id}...
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="max-w-3xl mx-auto px-4 py-12">
+        <div className="cp-card p-6 border-red-500/40 bg-red-950/20 flex items-center justify-between gap-4 text-xs text-red-200">
+          <div className="flex items-center gap-2">
+            <AlertCircle size={16} className="text-red-400 shrink-0" />
+            <span>{error}</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setReloadTick((t) => t + 1)}
+              className="px-3 py-1.5 bg-red-600 hover:bg-red-500 text-white rounded font-semibold transition"
+            >
+              Retry
+            </button>
+            <Link
+              to="/problems"
+              className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded font-semibold transition"
+            >
+              Back to Problemset
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!problem) {
+    return (
+      <div className="max-w-3xl mx-auto px-4 py-16 text-center space-y-4">
+        <h1 className="text-xl font-bold text-white">Problem Not Found</h1>
+        <p className="text-xs text-slate-400">
+          No problem matching <span className="font-mono text-slate-200">{id}</span> was found.
+        </p>
+        <Link
+          to="/problems"
+          className="inline-flex items-center gap-1 px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-md text-xs font-semibold transition"
+        >
+          <ChevronLeft size={14} />
+          <span>Back to Problemset</span>
+        </Link>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-7xl mx-auto px-4 py-8 space-y-6">

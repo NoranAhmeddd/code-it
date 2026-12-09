@@ -36,10 +36,13 @@ type ContestProblemItem struct {
 }
 
 type ContestStandingProblemResult struct {
-	Attempts int    `json:"attempts"`
-	Time     string `json:"time"`
-	Penalty  int    `json:"penalty"`
-	Verdict  string `json:"verdict"`
+	Attempts      int    `json:"attempts"`
+	WrongAttempts int    `json:"wrong_attempts"`
+	Score         int    `json:"score"`
+	Time          string `json:"time"`
+	Penalty       int    `json:"penalty"`
+	Verdict       string `json:"verdict"`
+	Solved        bool   `json:"solved"`
 }
 
 type ContestStandingRow struct {
@@ -78,4 +81,25 @@ type CreateContestRequest struct {
 
 type RegisterContestRequest struct {
 	Username string `json:"username"`
+}
+
+type ContestStandingsResponse struct {
+	ContestID   int64                `json:"contest_id"`
+	ContestCode string               `json:"contest_code"`
+	ContestName string               `json:"contest_name"`
+	ScoringType string               `json:"scoring_type"`
+	Sequence    int64                `json:"sequence"`
+	UpdatedAt   string               `json:"updated_at"`
+	Standings   []ContestStandingRow `json:"standings"`
+}
+
+type StandingsBroadcastMessage struct {
+	Type                    string               `json:"type"`
+	ContestID               int64                `json:"contest_id"`
+	ContestCode             string               `json:"contest_code"`
+	ScoringType             string               `json:"scoring_type"`
+	Sequence                int64                `json:"sequence"`
+	TriggeredBySubmissionID *int64               `json:"triggered_by_submission_id,omitempty"`
+	UpdatedAt               string               `json:"updated_at"`
+	Standings               []ContestStandingRow `json:"standings"`
 }

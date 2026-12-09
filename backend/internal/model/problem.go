@@ -29,6 +29,35 @@ type Problem struct {
 	Examples         []ProblemExample `json:"examples,omitempty"`
 	SubmissionsCount int              `json:"submissions_count"`
 	AcceptedCount    int              `json:"accepted_count"`
+	UserStatus       *string          `json:"user_status,omitempty"`
+}
+
+type PaginationMeta struct {
+	Page       int `json:"page"`
+	Limit      int `json:"limit"`
+	Total      int `json:"total"`
+	TotalPages int `json:"total_pages"`
+}
+
+type ProblemQueryParams struct {
+	Page       int
+	Limit      int
+	Search     string
+	Difficulty string
+	MinRating  *int
+	MaxRating  *int
+	Tags       []string
+	Division   string
+	Status     string
+	UserStatus string
+	Username   string
+	Sort       string
+	Order      string
+}
+
+type PaginatedProblemsResponse struct {
+	Items      []Problem      `json:"items"`
+	Pagination PaginationMeta `json:"pagination"`
 }
 
 type CreateProblemRequest struct {
