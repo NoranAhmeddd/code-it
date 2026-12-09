@@ -19,6 +19,9 @@ func NewSubmissionRepository(db *sql.DB) *SubmissionRepository {
 }
 
 func (r *SubmissionRepository) GetLanguages(ctx context.Context) ([]model.ProgrammingLanguage, error) {
+	if r == nil || r.db == nil {
+		return nil, ErrNilDB
+	}
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT language_id, language_name, language_version, compiler_command, is_enabled
 		FROM dbo.programming_languages
@@ -44,6 +47,9 @@ func (r *SubmissionRepository) GetLanguages(ctx context.Context) ([]model.Progra
 }
 
 func (r *SubmissionRepository) GetSubmissions(ctx context.Context, username, problemCodeOrID, contestCodeOrID string) ([]model.Submission, error) {
+	if r == nil || r.db == nil {
+		return nil, ErrNilDB
+	}
 	query := `
 		SELECT
 			s.submission_id,
@@ -113,6 +119,9 @@ func (r *SubmissionRepository) GetSubmissions(ctx context.Context, username, pro
 }
 
 func (r *SubmissionRepository) CreateSubmission(ctx context.Context, req model.CreateSubmissionRequest) (*model.Submission, error) {
+	if r == nil || r.db == nil {
+		return nil, ErrNilDB
+	}
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err

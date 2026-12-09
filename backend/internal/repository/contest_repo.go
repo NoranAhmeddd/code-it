@@ -43,6 +43,9 @@ func (r *ContestRepository) loadContestProblemCodesMap(ctx context.Context) (map
 }
 
 func (r *ContestRepository) GetContests(ctx context.Context, username string, includeAll bool) ([]model.Contest, error) {
+	if r == nil || r.db == nil {
+		return nil, ErrNilDB
+	}
 	query := `
 		SELECT
 			c.contest_id,
@@ -133,6 +136,9 @@ func (r *ContestRepository) GetContests(ctx context.Context, username string, in
 }
 
 func (r *ContestRepository) GetContestDetail(ctx context.Context, idOrCode, username string) (*model.ContestDetailResponse, error) {
+	if r == nil || r.db == nil {
+		return nil, ErrNilDB
+	}
 	cid, err := resolveContestID(ctx, r.db, idOrCode)
 	if err != nil {
 		return nil, err
@@ -394,6 +400,9 @@ func (r *ContestRepository) UpdateContestReviewStatus(ctx context.Context, idOrC
 }
 
 func (r *ContestRepository) RegisterParticipant(ctx context.Context, idOrCode, username string) error {
+	if r == nil || r.db == nil {
+		return ErrNilDB
+	}
 	cid, err := resolveContestID(ctx, r.db, idOrCode)
 	if err != nil {
 		return err

@@ -23,6 +23,9 @@ type UserSummary struct {
 	ContestsParticipated int     `json:"contests_participated"`
 	Friends              []string `json:"friends"`
 	Followers            []string `json:"followers"`
+	RankTitle            string   `json:"rank_title,omitempty"`
+	LastRatingChange     *int     `json:"last_rating_change,omitempty"`
+	LastRatedAt          *string  `json:"last_rated_at,omitempty"`
 }
 
 type RatingHistoryItem struct {
