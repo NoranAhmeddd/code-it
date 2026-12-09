@@ -213,8 +213,19 @@ export const getCountryCode = (countryName) => {
   if (trimmed === "south korea" || trimmed === "korea") return "kr";
   if (trimmed === "czech republic" || trimmed === "czechia") return "cz";
 
-  const found = COUNTRIES.find((c) => c.name.toLowerCase() === trimmed);
+  const found = COUNTRIES.find(
+    (c) => c.name.toLowerCase() === trimmed || c.code.toLowerCase() === trimmed,
+  );
   return found ? found.code : "intl";
+};
+
+export const getCountryName = (countryCodeOrName) => {
+  if (!countryCodeOrName) return "International";
+  const trimmed = countryCodeOrName.trim().toLowerCase();
+  const found = COUNTRIES.find(
+    (c) => c.code.toLowerCase() === trimmed || c.name.toLowerCase() === trimmed,
+  );
+  return found ? found.name : countryCodeOrName;
 };
 
 // URL for high-res CDN flag image
