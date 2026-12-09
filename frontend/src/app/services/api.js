@@ -5,35 +5,196 @@ const { problems, contests, contestStandings, courses, lessons, assignments, sub
 
 const delay = (ms = 150) => new Promise((res) => setTimeout(res, ms));
 
+const API_BASE_URL = (import.meta?.env?.VITE_API_BASE_URL || "").replace(/\/$/, "");
+
+async function requestJSON(path, { signal } = {}) {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    headers: { Accept: "application/json" },
+    signal,
+  });
+
+  let payload = null;
+  try {
+    payload = await response.json();
+  } catch {
+    payload = null;
+  }
+
+  if (!response.ok) {
+    const err = new Error(
+      payload?.error?.message || `Request failed with status ${response.status}`,
+    );
+    err.status = response.status;
+    err.code = payload?.error?.code;
+    throw err;
+  }
+
+  return payload;
+}
+
+function formatTimeLimit(ms) {
+  const value = ms ?? 2000;
+  return value % 1000 === 0 ? `${(value / 1000).toFixed(1)}s` : `${value}ms`;
+}
+
+export function mapBackendProblem(p) {
+  const rating = p.difficulty_rating ?? 0;
+  let difficulty = "easy";
+  if (rating >= 2000) difficulty = "hard";
+  else if (rating >= 1400) difficulty = "medium";
+
+  const timeLimitMs = p.time_limit_ms ?? 2000;
+  const memoryLimitMb = p.memory_limit_mb ?? 256;
+
+  return {
+    problemId: p.problem_id,
+    id: p.problem_code || String(p.problem_id),
+    problemCode: p.problem_code || "",
+    slug: p.slug || "",
+    title: p.title || "",
+    statement: p.statement || "",
+    inputSpec: p.input_format || "",
+    outputSpec: p.output_format || "",
+    constraints: p.constraints || "",
+    rating,
+    difficulty,
+    division: p.target_division || "",
+    timeLimitMs,
+    memoryLimitMb,
+    timeLimit: formatTimeLimit(timeLimitMs),
+    memoryLimit: `${memoryLimitMb} MB`,
+    status: p.status || "approved",
+    author: p.author || "",
+    authorRating: p.author_rating ?? null,
+    createdAt: p.created_at || null,
+    tags: Array.isArray(p.tags) ? p.tags : [],
+    examples: Array.isArray(p.examples)
+      ? p.examples.map((ex) => ({
+          id: ex.example_id,
+          input: ex.input_data ?? "",
+          output: ex.expected_output ?? "",
+          explanation: ex.explanation || "",
+        }))
+      : [],
+    submissions: p.submissions_count ?? 0,
+    accepted: p.accepted_count ?? 0,
+    userStatus: p.user_status || null,
+    solvedByUser: p.user_status === "solved",
+    attempted: p.user_status === "attempted",
+  };
+}
+
+export function mapBackendLeaderboardUser(u) {
+  return {
+    id: String(u.user_id),
+    userId: u.user_id,
+    username: u.username,
+    displayName: u.display_name || u.username,
+    role: u.role || "User",
+    isActive: u.is_active ?? true,
+    rating: u.rating ?? 0,
+    maxRating: u.max_rating ?? 0,
+    rankTitle: u.rank_title || "",
+    lastRatingChange: u.last_rating_change ?? null,
+    lastRatedAt: u.last_rated_at || null,
+    contribution: u.contribution_score ?? 0,
+    avatar: u.avatar_url || null,
+    country: u.country_code || "",
+    university: u.university || "",
+    globalRank: u.global_rank ?? 0,
+    problemsSolved: u.problems_solved ?? 0,
+    contestsParticipated: u.contests_participated ?? 0,
+  };
+}
+
 export const api = {
-  async getProblems(filters = {}) {
-    await delay(150);
-    let result = [...problems];
-    if (filters.search) {
-      const q = filters.search.toLowerCase();
-      result = result.filter(
-        (p) => p.title.toLowerCase().includes(q) || p.id.toLowerCase().includes(q),
-      );
+  async getProblems(filters = {}, options = {}) {
+    const params = new URLSearchParams();
+
+    if (filters.page) params.set("page", String(filters.page));
+    if (filters.limit) params.set("limit", String(filters.limit));
+    if (filters.search?.trim()) params.set("search", filters.search.trim());
+
+    if (filters.difficulty && filters.difficulty !== "All") {
+      params.set("difficulty", filters.difficulty);
     }
-    if (filters.difficulty) {
-      result = result.filter((p) => p.difficulty === filters.difficulty);
+
+    const minRating = filters.minRating ?? filters.min_rating;
+    const maxRating = filters.maxRating ?? filters.max_rating;
+    if (minRating !== undefined && minRating !== null && minRating !== "") {
+      params.set("min_rating", String(minRating));
     }
-    if (filters.tags && filters.tags.length > 0) {
-      result = result.filter((p) => filters.tags.every((t) => p.tags.includes(t)));
+    if (maxRating !== undefined && maxRating !== null && maxRating !== "") {
+      params.set("max_rating", String(maxRating));
     }
-    if (filters.status === "solved") {
-      result = result.filter((p) => p.solvedByUser);
-    } else if (filters.status === "unsolved") {
-      result = result.filter((p) => !p.solvedByUser && !p.attempted);
-    } else if (filters.status === "attempted") {
-      result = result.filter((p) => p.attempted && !p.solvedByUser);
+
+    const rawTags = Array.isArray(filters.tags)
+      ? filters.tags
+      : filters.tag && filters.tag !== "All"
+        ? [filters.tag]
+        : [];
+    const cleanTags = rawTags.filter((t) => t && t !== "All");
+    if (cleanTags.length > 0) {
+      params.set("tags", cleanTags.join(","));
     }
-    return result;
+
+    if (filters.division && filters.division !== "All") {
+      params.set("division", filters.division);
+    }
+
+    const viewer = filters.user || filters.username;
+    if (viewer) {
+      params.set("user", viewer);
+    }
+
+    const solveFilter = filters.userStatus || filters.user_status || filters.status;
+    if (
+      solveFilter &&
+      solveFilter !== "All" &&
+      solveFilter !== "all" &&
+      ["solved", "attempted", "unattempted", "unsolved"].includes(solveFilter)
+    ) {
+      params.set("user_status", solveFilter);
+    }
+
+    if (filters.sort) params.set("sort", filters.sort);
+    if (filters.order) params.set("order", filters.order);
+
+    const qs = params.toString();
+    const data = await requestJSON(`/api/problems${qs ? `?${qs}` : ""}`, options);
+
+    return {
+      items: Array.isArray(data?.items) ? data.items.map(mapBackendProblem) : [],
+      pagination: data?.pagination || { page: 1, limit: 20, total: 0, total_pages: 0 },
+    };
   },
 
-  async getProblem(id) {
-    await delay(100);
-    return problems.find((p) => p.id === id) || null;
+  async getProblem(id, userOrOptions) {
+    const options =
+      typeof userOrOptions === "string"
+        ? { user: userOrOptions }
+        : userOrOptions && typeof userOrOptions === "object"
+          ? userOrOptions
+          : {};
+    const params = new URLSearchParams();
+    if (options.user) params.set("user", options.user);
+    const qs = params.toString();
+
+    try {
+      const data = await requestJSON(
+        `/api/problems/${encodeURIComponent(id)}${qs ? `?${qs}` : ""}`,
+        { signal: options.signal },
+      );
+      return data ? mapBackendProblem(data) : null;
+    } catch (err) {
+      if (err.status === 404) return null;
+      throw err;
+    }
+  },
+
+  async getTags(options = {}) {
+    const data = await requestJSON("/api/tags", options);
+    return Array.isArray(data?.items) ? data.items : [];
   },
 
   async getContests(status) {
@@ -94,13 +255,78 @@ export const api = {
     return users.find((u) => u.username === username) || null;
   },
 
-  async getRankings(filters = {}) {
-    await delay(150);
-    let result = [...users].sort((a, b) => b.rating - a.rating);
-    if (filters.country) {
-      result = result.filter((u) => u.country === filters.country);
+  async getRankings(filters = {}, options = {}) {
+    const params = new URLSearchParams();
+
+    if (filters.page) params.set("page", String(filters.page));
+    if (filters.limit) params.set("limit", String(filters.limit));
+    if (filters.search?.trim()) params.set("search", filters.search.trim());
+    if (filters.country && filters.country !== "All") {
+      params.set("country", filters.country);
     }
-    return result;
+
+    const minRating = filters.minRating ?? filters.min_rating;
+    const maxRating = filters.maxRating ?? filters.max_rating;
+    if (minRating !== undefined && minRating !== null && minRating !== "") {
+      params.set("min_rating", String(minRating));
+    }
+    if (maxRating !== undefined && maxRating !== null && maxRating !== "") {
+      params.set("max_rating", String(maxRating));
+    }
+
+    const rankTier = filters.rankTier ?? filters.rank_tier;
+    if (rankTier && rankTier !== "All") {
+      params.set("rank_tier", rankTier);
+    }
+
+    if (filters.sort) params.set("sort", filters.sort);
+    if (filters.order) params.set("order", filters.order);
+    if (filters.includeInactive) params.set("include_inactive", "true");
+
+    const qs = params.toString();
+    const data = await requestJSON(`/api/leaderboard${qs ? `?${qs}` : ""}`, options);
+
+    return {
+      items: Array.isArray(data?.items) ? data.items.map(mapBackendLeaderboardUser) : [],
+      pagination: data?.pagination || { page: 1, limit: 20, total: 0, total_pages: 0 },
+    };
+  },
+
+  async getUserRatingHistory(username, options = {}) {
+    try {
+      const data = await requestJSON(
+        `/api/users/${encodeURIComponent(username)}/rating-history`,
+        options,
+      );
+      return {
+        userId: data.user_id,
+        username: data.username,
+        displayName: data.display_name || data.username,
+        country: data.country_code || "",
+        rating: data.rating ?? 0,
+        maxRating: data.max_rating ?? 0,
+        rankTitle: data.rank_title || "",
+        maxRankTitle: data.max_rank_title || "",
+        globalRank: data.global_rank ?? 0,
+        lastRatingChange: data.last_rating_change ?? null,
+        contestsParticipated: data.contests_participated ?? 0,
+        ratingHistory: Array.isArray(data.rating_history)
+          ? data.rating_history.map((item) => ({
+              contestId: item.contest_id,
+              contestCode: item.contest_code,
+              contestName: item.contest_name,
+              date: item.date,
+              oldRating: item.old_rating,
+              newRating: item.new_rating,
+              change: item.change,
+              rank: item.rank,
+            }))
+          : [],
+      };
+    } catch (err) {
+      if (err.status === 404) return null;
+      throw err;
+    }
   },
 
   async getSubmissions(userId) {
