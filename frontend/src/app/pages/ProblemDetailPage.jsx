@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from "react";
 import { useParams, Link } from "@/app/router-compat";
 import api from "../services/api";
-import { useSubmission } from "../hooks/useSubmission";
+import { useSubmission, isPendingVerdict } from "../hooks/useSubmission";
 import { useApp } from "../context/AppContext";
-import { getRatingColor } from "../utils/helpers";
+import { getRatingColor, getVerdictColor } from "../utils/helpers";
 import CodeViewerModal from "../components/CodeViewerModal";
 import {
   Play,
@@ -16,6 +16,45 @@ import {
   Star,
   AlertCircle,
 } from "lucide-react";
+
+const STARTER_CODE = {
+  "C++": `#include <bits/stdc++.h>
+using namespace std;
+
+int main() {
+    ios_base::sync_with_stdio(false);
+    cin.tie(NULL);
+
+    int n;
+    if (!(cin >> n)) return 0;
+
+    // Write your solution here
+    cout << "Ready\\n";
+    return 0;
+}`,
+  Python: `import sys
+
+def solve():
+    data = sys.stdin.read().strip().split()
+    if not data:
+        return
+    # Write your solution here
+    print("Ready")
+
+if __name__ == "__main__":
+    solve()`,
+  Java: `import java.io.*;
+import java.util.*;
+
+public class Main {
+    public static void main(String[] args) throws Exception {
+        BufferedReader br = new BufferedReader(new InputStreamReader(System.in));
+        String line = br.readLine();
+        if (line == null) return;
+        System.out.println("Ready");
+    }
+}`,
+};
 
 export default function ProblemDetailPage() {
   const { id } = useParams();
@@ -57,22 +96,9 @@ export default function ProblemDetailPage() {
   const isFavorite = problem ? favorites?.includes(problem.id) : false;
 
   const [language, setLanguage] = useState("C++");
-  const [code, setCode] = useState(
-    `#include <bits/stdc++.h>
-using namespace std;
-
-int main() {
-    ios_base::sync_with_stdio(false);
-    cin.tie(NULL);
-
-    int n;
-    if (!(cin >> n)) return 0;
-    
-    // Write your solution here
-    cout << "Ready\\n";
-    return 0;
-}`,
-  );
+  const [code, setCode] = useState(STARTER_CODE["C++"]);
+  const [hasEditedCode, setHasEditedCode] = useState(false);
+  const [submitterHandle, setSubmitterHandle] = useState(viewerUsername || "ahmed_cp");
   const [customInput, setCustomInput] = useState("");
   const [copiedIndex, setCopiedIndex] = useState(null);
   const [selectedSubmissionCode, setSelectedSubmissionCode] = useState(null);
@@ -80,15 +106,37 @@ int main() {
   const {
     submitCode,
     runCode,
+    loadSubmissions,
     isSubmitting,
     isRunning,
+    submitError,
     lastSubmission,
     runResult,
     submissionHistory,
   } = useSubmission();
 
+  useEffect(() => {
+    if (viewerUsername) {
+      setSubmitterHandle(viewerUsername);
+    }
+  }, [viewerUsername]);
+
+  useEffect(() => {
+    if (problem?.id) {
+      loadSubmissions(submitterHandle, problem.problemCode || problem.id);
+    }
+  }, [problem?.id, problem?.problemCode, submitterHandle, loadSubmissions]);
+
+  const handleLanguageChange = (nextLang) => {
+    setLanguage(nextLang);
+    if (!hasEditedCode && STARTER_CODE[nextLang]) {
+      setCode(STARTER_CODE[nextLang]);
+    }
+  };
+
   const handleSubmit = () => {
-    submitCode(problem.id, code, language, problem.title);
+    if (!problem) return;
+    submitCode(problem.problemCode || problem.id, code, language, problem.title, submitterHandle);
   };
 
   const handleRun = () => {
@@ -307,17 +355,30 @@ int main() {
           <div className="cp-card overflow-hidden">
             {/* Editor Bar */}
             <div className="bg-slate-900 px-4 py-2.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs">
-              <div className="flex items-center space-x-2">
-                <span className="text-slate-400 font-medium">Compiler:</span>
-                <select
-                  value={language}
-                  onChange={(e) => setLanguage(e.target.value)}
-                  className="bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-slate-200 font-semibold focus:outline-none focus:border-blue-500"
-                >
-                  <option value="C++">C++20 (GCC 14)</option>
-                  <option value="Python">Python 3.11</option>
-                  <option value="Java">Java 21 OpenJDK</option>
-                </select>
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex items-center space-x-2">
+                  <span className="text-slate-400 font-medium">Compiler:</span>
+                  <select
+                    value={language}
+                    onChange={(e) => handleLanguageChange(e.target.value)}
+                    className="bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-slate-200 font-semibold focus:outline-none focus:border-blue-500"
+                  >
+                    <option value="C++">C++17 (GNU G++)</option>
+                    <option value="Python">Python 3.11</option>
+                    <option value="Java">Java 17 OpenJDK</option>
+                  </select>
+                </div>
+
+                <div className="flex items-center space-x-1.5">
+                  <span className="text-slate-400 font-medium">Handle:</span>
+                  <input
+                    type="text"
+                    value={submitterHandle}
+                    onChange={(e) => setSubmitterHandle(e.target.value)}
+                    aria-label="Submitter handle"
+                    className="w-28 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-slate-200 font-mono text-xs focus:outline-none focus:border-blue-500"
+                  />
+                </div>
               </div>
 
               <div className="flex items-center space-x-2">
@@ -331,11 +392,11 @@ int main() {
                 </button>
                 <button
                   onClick={handleSubmit}
-                  disabled={isSubmitting}
-                  className="px-4 py-1.5 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-md text-xs transition shadow-md shadow-blue-600/30 flex items-center space-x-1.5"
+                  disabled={isSubmitting || !code.trim()}
+                  className="px-4 py-1.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-bold rounded-md text-xs transition shadow-md shadow-blue-600/30 flex items-center space-x-1.5"
                 >
                   <Send size={12} />
-                  <span>{isSubmitting ? "Judging..." : "Submit Solution"}</span>
+                  <span>{isSubmitting ? "Submitting..." : "Submit Solution"}</span>
                 </button>
               </div>
             </div>
@@ -343,7 +404,10 @@ int main() {
             {/* Code Editor */}
             <textarea
               value={code}
-              onChange={(e) => setCode(e.target.value)}
+              onChange={(e) => {
+                setCode(e.target.value);
+                setHasEditedCode(true);
+              }}
               rows={16}
               className="w-full p-4 font-mono text-xs bg-slate-950 text-slate-200 focus:outline-none resize-y leading-relaxed border-none"
               spellCheck="false"
@@ -363,6 +427,25 @@ int main() {
               />
             </div>
           </div>
+
+          {/* Submission Error */}
+          {submitError && (
+            <div className="cp-card p-4 border border-red-500/40 bg-red-950/20 text-red-300 text-xs flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center space-x-2">
+                <AlertCircle size={15} className="shrink-0" />
+                <span>{submitError.message || "Failed to submit solution."}</span>
+              </div>
+              {submitError.status === 404 && submitterHandle !== "ahmed_cp" && (
+                <button
+                  type="button"
+                  onClick={() => setSubmitterHandle("ahmed_cp")}
+                  className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded font-semibold transition"
+                >
+                  Use seeded handle &quot;ahmed_cp&quot;
+                </button>
+              )}
+            </div>
+          )}
 
           {/* Test Runner Output */}
           {runResult && (
@@ -386,10 +469,16 @@ int main() {
                 Judge Verdict
               </div>
 
-              {isSubmitting ? (
-                <div className="p-3.5 bg-blue-950/40 border border-blue-500/30 text-blue-300 rounded-lg font-mono font-bold flex items-center space-x-2">
-                  <span className="w-2.5 h-2.5 bg-blue-400 rounded-full animate-ping"></span>
-                  <span>Executing testcases on sandbox workers...</span>
+              {isSubmitting || (lastSubmission && isPendingVerdict(lastSubmission.verdict)) ? (
+                <div className="p-3.5 bg-blue-950/40 border border-blue-500/30 text-blue-300 rounded-lg font-mono font-bold flex items-center justify-between gap-2">
+                  <div className="flex items-center space-x-2">
+                    <span className="w-2.5 h-2.5 bg-blue-400 rounded-full animate-ping"></span>
+                    <span>
+                      {lastSubmission
+                        ? `Submission #${lastSubmission.id}: ${lastSubmission.verdict} — judging in Docker sandbox...`
+                        : "Submitting solution to judge queue..."}
+                    </span>
+                  </div>
                 </div>
               ) : (
                 <div
@@ -401,11 +490,12 @@ int main() {
                 >
                   <span>
                     {lastSubmission.verdict === "AC"
-                      ? "✓ Accepted (AC)"
-                      : `✗ ${lastSubmission.verdict} on Test 3`}
+                      ? `✓ Accepted (AC)${lastSubmission.passedTests ? ` • ${lastSubmission.passedTests}` : ""}`
+                      : `✗ ${lastSubmission.verdict}${lastSubmission.passedTests ? ` (${lastSubmission.passedTests} passed)` : ""}`}
                   </span>
                   <span className="text-xs text-slate-400 font-normal">
-                    {lastSubmission.time} ms • {lastSubmission.memory} MB
+                    {lastSubmission.time !== undefined ? `${lastSubmission.time} ms` : "—"} •{" "}
+                    {lastSubmission.memory !== undefined ? `${lastSubmission.memory} MB` : "—"}
                   </span>
                 </div>
               )}
@@ -433,12 +523,16 @@ int main() {
                     <tr key={s.id}>
                       <td className="font-mono text-slate-500">{s.id}</td>
                       <td>
-                        <span className={s.verdict === "AC" ? "verdict-ac" : "verdict-wa"}>
+                        <span className={`font-mono font-bold ${getVerdictColor(s.verdict)}`}>
                           {s.verdict}
                         </span>
                       </td>
-                      <td className="font-mono text-slate-300">{s.time} ms</td>
-                      <td className="font-mono text-slate-300">{s.memory} MB</td>
+                      <td className="font-mono text-slate-300">
+                        {s.time !== undefined ? `${s.time} ms` : "—"}
+                      </td>
+                      <td className="font-mono text-slate-300">
+                        {s.memory !== undefined ? `${s.memory} MB` : "—"}
+                      </td>
                       <td className="text-right">
                         <button
                           type="button"

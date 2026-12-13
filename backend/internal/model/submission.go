@@ -50,3 +50,29 @@ type JudgeSubmissionResponse struct {
 	Submission *Submission               `json:"submission"`
 	Standings  *ContestStandingsResponse `json:"standings,omitempty"`
 }
+
+type SubmissionTestCase struct {
+	TestCaseID     int64  `json:"test_case_id"`
+	InputData      string `json:"input_data"`
+	ExpectedOutput string `json:"expected_output"`
+	DisplayOrder   int    `json:"display_order"`
+}
+
+type QueuedSubmissionJob struct {
+	SubmissionID  int64                `json:"submission_id"`
+	ProblemID     int64                `json:"problem_id"`
+	ContestID     *int64               `json:"contest_id,omitempty"`
+	Language      string               `json:"language"`
+	SourceCode    string               `json:"source_code"`
+	TimeLimitMS   int                  `json:"time_limit_ms"`
+	MemoryLimitMB int                  `json:"memory_limit_mb"`
+	TestCases     []SubmissionTestCase `json:"test_cases"`
+}
+
+type SubmissionTestResultInput struct {
+	TestCaseID      int64   `json:"test_case_id"`
+	Verdict         string  `json:"verdict"`
+	ExecutionTimeMS *int    `json:"execution_time_ms,omitempty"`
+	MemoryUsedKB    *int64  `json:"memory_used_kb,omitempty"`
+	ErrorMessage    *string `json:"error_message,omitempty"`
+}
