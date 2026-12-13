@@ -1,0 +1,27 @@
+$kind: http-request
+description: ""
+url: http://localhost:8080/api/contests/DEMO-CF-001/ratings?X-Username=admin_demo&X-User-Role=Admin
+method: GET
+headers:
+  - key: Content-Type
+    value: application/json
+    disabled: true
+    description: ""
+  - key: X-Username
+    value: ahmed_cp
+    disabled: true
+    description: ""
+  - key: X-User-Role
+    value: Admin
+    disabled: true
+    description: ""
+queryParams:
+  - key: X-Username
+    value: admin_demo
+    disabled: false
+    description: ""
+  - key: X-User-Role
+    value: Admin
+    disabled: false
+    description: ""
+order: 3000

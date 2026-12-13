@@ -1,0 +1,33 @@
+$kind: http-request
+description: ""
+url: http://localhost:8080/api/submissions/13/judge
+method: POST
+headers:
+  - key: Content-Type
+    value: application/json
+    disabled: false
+    description: ""
+  - key: X-Username
+    value: ahmed_cp
+    disabled: true
+    description: ""
+  - key: X-User-Role
+    value: Admin
+    disabled: true
+    description: ""
+body:
+  type: json
+  content: "{\r
+
+    \  \"verdict\": \"AC\",\r
+
+    \  \"passed_test_cases\": 1,\r
+
+    \  \"total_test_cases\": 1,\r
+
+    \  \"execution_time_ms\": 10,\r
+
+    \  \"memory_used_kb\": 1024\r
+
+    }"
+order: 6000

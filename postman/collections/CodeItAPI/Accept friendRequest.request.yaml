@@ -1,0 +1,18 @@
+$kind: http-request
+description: ""
+url: http://localhost:8080/api/friends/requests/ahmed_cp/accept
+method: POST
+headers:
+  - key: Content-Type
+    value: application/json
+    disabled: true
+    description: ""
+  - key: X-Username
+    value: youssef_cpp
+    disabled: false
+    description: ""
+  - key: X-User-Role
+    value: Admin
+    disabled: true
+    description: ""
+order: 9000

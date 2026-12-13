@@ -1,0 +1,31 @@
+$kind: http-request
+description: ""
+url: http://localhost:8080/api/submissions
+method: POST
+headers:
+  - key: Content-Type
+    value: application/json
+    disabled: false
+    description: ""
+  - key: X-Username
+    value: ahmed_cp
+    disabled: true
+    description: ""
+  - key: X-User-Role
+    value: Admin
+    disabled: true
+    description: ""
+body:
+  type: json
+  content: "{\r
+
+    \  \"username\": \"ahmed_cp\",\r
+
+    \  \"problem_code\": \"DEMO001\",\r
+
+    \  \"language\": \"C++\",\r
+
+    \  \"source_code\": \"int main() { return 0; }\"\r
+
+    }"
+order: 5000

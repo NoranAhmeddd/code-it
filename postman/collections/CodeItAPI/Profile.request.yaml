@@ -1,0 +1,18 @@
+$kind: http-request
+description: ""
+url: http://localhost:8080/api/users/mariam_codes/profile
+method: GET
+headers:
+  - key: Content-Type
+    value: application/json
+    disabled: true
+    description: ""
+  - key: X-Username
+    value: ahmed_cp
+    disabled: true
+    description: ""
+  - key: X-User-Role
+    value: Admin
+    disabled: true
+    description: ""
+order: 2000

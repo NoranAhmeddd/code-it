@@ -250,9 +250,85 @@ export const api = {
     return assignments.find((a) => a.id === id) || null;
   },
 
-  async getProfile(username) {
-    await delay(150);
-    return users.find((u) => u.username === username) || null;
+  async getProfile(username, options = {}) {
+    const data = await requestJSON(`/api/users/${encodeURIComponent(username)}`, options);
+
+    const user = data?.user;
+    if (!user) return null;
+
+    return {
+      user: {
+        id: String(user.user_id),
+        username: user.username,
+        displayName: user.display_name || user.username,
+        email: user.email,
+        avatar: user.avatar_url,
+        country: user.country_code || "",
+        university: user.university || "",
+        bio: user.bio || "",
+        rating: user.rating,
+        maxRating: user.max_rating,
+        rank: user.rank_title || "",
+        globalRank: user.global_rank,
+        problemsSolved: user.problems_solved,
+        contestsParticipated: user.contests_participated,
+        joinedDate: user.joined_date,
+        lastLogin: user.last_login,
+        isActive: user.is_active,
+        contribution: user.contribution_score,
+        friends: user.friends || [],
+        followers: user.followers || [],
+        hideFriendsAdded: user.hide_friends_added,
+        hideWhoAddedMe: user.hide_who_added_me,
+      },
+      ratingHistory: (data.rating_history || []).map((item) => ({
+        contestId: item.contest_id,
+        contestCode: item.contest_code,
+        contestName: item.contest_name,
+        date: item.date,
+        oldRating: item.old_rating,
+        newRating: item.new_rating,
+        rank: item.rank,
+        change: item.change,
+      })),
+      dailyActivity: (data.daily_activity || []).map((item) => ({
+        date: item.date,
+        count: item.count,
+        acceptedCount: item.accepted_count,
+        problemsSolved: item.problems_solved,
+      })),
+      solvedRatingDistribution: (data.solved_rating_distribution || []).map((item) => ({
+        rating: item.rating,
+        count: item.count,
+      })),
+      pastContests: (data.past_contests || []).map((item) => ({
+        id: item.contest_id,
+        code: item.contest_code,
+        name: item.contest_name,
+        type: item.contest_type,
+        startTime: item.start_time,
+        rank: item.rank ?? null,
+        solvedCount: item.solved_count,
+        totalProblems: item.total_problems,
+        oldRating: item.old_rating ?? null,
+        newRating: item.new_rating ?? null,
+        ratingChange: item.rating_change ?? null,
+      })),
+      favorites: data.favorites || [],
+      submissions: (data.submissions || []).map((item) => ({
+        id: item.submission_id,
+        userId: String(item.user_id),
+        username: item.username,
+        problemId: item.problem_code || String(item.problem_id),
+        problemTitle: item.problem_title,
+        language: item.language,
+        verdict: item.verdict,
+        time: item.execution_time_ms,
+        memory: item.memory_used_kb,
+        submittedAt: item.submitted_at,
+        sourceCode: item.source_code,
+      })),
+    };
   },
 
   async getRankings(filters = {}, options = {}) {
