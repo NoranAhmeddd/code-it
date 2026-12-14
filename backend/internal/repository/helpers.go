@@ -12,8 +12,9 @@ import (
 
 // Shared repository sentinel errors.
 var (
-	ErrNotFound = errors.New("record not found")
-	ErrNilDB    = errors.New("database handle is nil")
+	ErrNotFound            = errors.New("record not found")
+	ErrNilDB               = errors.New("database handle is nil")
+	ErrUnsupportedLanguage = errors.New("unsupported programming language")
 )
 
 type dbQuerier interface {
