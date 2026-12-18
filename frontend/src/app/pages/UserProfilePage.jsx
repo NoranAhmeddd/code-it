@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useRef, useEffect } from "react";
 import { useParams, Link } from "@/app/router-compat";
 import mockData from "../data/mockData";
+import api from "../services/api";
 import {
   getRatingColor,
   formatDate,
@@ -56,48 +57,92 @@ import {
   User as UserIcon,
 } from "lucide-react";
 
-// Generates 52 weeks (364 days) of activity heatmap data
-function generateYearlyActivity(totalSolved = 2847, streakDays = 47) {
-  const days = [];
-  const today = new Date();
-  const dayCount = 52 * 7; // 364 days
+function generateYearlyActivity(dailyActivity = []) {
+  const activityByDate = new Map(dailyActivity.map((item) => [item.date, item]));
+  const now = new Date();
+  const today = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+  const dayCount = 52 * 7;
 
-  for (let i = dayCount - 1; i >= 0; i--) {
-    const d = new Date(today);
-    d.setDate(d.getDate() - i);
-    const dateStr = d.toISOString().split("T")[0];
-
-    // Give higher activity in recent streak days
-    let count = 0;
-    if (i < streakDays) {
-      count = Math.floor(3 + Math.random() * 8); // Active streak
-    } else {
-      const activeChance = Math.random();
-      if (activeChance > 0.4) {
-        count = Math.floor(1 + Math.random() * 9);
-      }
-    }
-
+  return Array.from({ length: dayCount }, (_, index) => {
+    const date = new Date(today);
+    date.setUTCDate(today.getUTCDate() - (dayCount - index - 1));
+    const dateStr = date.toISOString().slice(0, 10);
+    const activity = activityByDate.get(dateStr);
+    const count = activity?.count || 0;
     let level = 0;
     if (count >= 8) level = 4;
     else if (count >= 5) level = 3;
     else if (count >= 3) level = 2;
-    else if (count >= 1) level = 1;
+    else if (count > 0) level = 1;
 
-    days.push({
+    return {
       date: dateStr,
       count,
+      acceptedCount: activity?.acceptedCount || 0,
+      problemsSolved: activity?.problemsSolved || 0,
       level,
-      dayOfWeek: d.getDay(),
-      dayName: d.toLocaleDateString("en-US", { weekday: "short" }),
-      formattedDate: d.toLocaleDateString("en-US", {
+      dayOfWeek: date.getUTCDay(),
+      dayName: date.toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" }),
+      formattedDate: date.toLocaleDateString("en-US", {
         month: "short",
         day: "numeric",
         year: "numeric",
+        timeZone: "UTC",
       }),
-    });
+    };
+  });
+}
+
+function getActivityStreaks(dailyActivity = []) {
+  const activeDates = new Set(
+    dailyActivity
+      .filter((item) => item.count > 0 || item.acceptedCount > 0 || item.problemsSolved > 0)
+      .map((item) => item.date),
+  );
+  const sortedDates = [...activeDates].sort();
+  let maxStreak = 0;
+  let run = 0;
+  let previousDate = null;
+
+  for (const dateString of sortedDates) {
+    const date = new Date(`${dateString}T00:00:00Z`);
+    if (previousDate && date.getTime() - previousDate.getTime() === 86400000) {
+      run += 1;
+    } else {
+      run = 1;
+    }
+    maxStreak = Math.max(maxStreak, run);
+    previousDate = date;
   }
-  return days;
+
+  const now = new Date();
+  const today = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+  let cursor = today;
+  if (!activeDates.has(today.toISOString().slice(0, 10))) {
+    cursor.setUTCDate(cursor.getUTCDate() - 1);
+    if (!activeDates.has(cursor.toISOString().slice(0, 10))) {
+      return { currentStreak: 0, maxStreak };
+    }
+  }
+
+  let currentStreak = 0;
+  while (activeDates.has(cursor.toISOString().slice(0, 10))) {
+    currentStreak += 1;
+    cursor.setUTCDate(cursor.getUTCDate() - 1);
+  }
+
+  return { currentStreak, maxStreak };
+}
+
+function getDistributionColor(rating) {
+  if (rating < 1200) return "#9ca3af";
+  if (rating < 1400) return "#4ade80";
+  if (rating < 1600) return "#2dd4bf";
+  if (rating < 1900) return "#60a5fa";
+  if (rating < 2200) return "#c084fc";
+  if (rating < 2400) return "#fbbf24";
+  if (rating < 2600) return "#fb923c";
+  return "#f43f5e";
 }
 
 // Custom High-Contrast Tooltip for Rating Distribution
@@ -141,39 +186,67 @@ function UserProfileContent({ username }) {
     toggleFriend,
     favorites,
     toggleFavorite,
-    submissions: globalSubmissions,
     problems: allProblemsList,
     changePassword,
   } = useApp();
 
+  const [profileData, setProfileData] = useState(null);
+  const [profileLoading, setProfileLoading] = useState(true);
+  const [profileError, setProfileError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setProfileLoading(true);
+    setProfileError("");
+    setProfileData(null);
+
+    api
+      .getProfile(username, { signal: controller.signal })
+      .then((profile) => {
+        if (!profile) throw new Error("Profile data was not returned by the API.");
+        setProfileData(profile);
+      })
+      .catch((error) => {
+        if (error.name !== "AbortError") {
+          setProfileError(error.message || "Failed to load this profile.");
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setProfileLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [username]);
+
   const targetUser = useMemo(() => {
-    if (currentUser && currentUser.username === username) return currentUser;
-    const found = mockData.users.find((u) => u.username === username);
-    if (found) return found;
+    if (profileData?.user) return profileData.user;
     return {
       id: `u-${username}`,
-      username: username || "tourist",
-      displayName: username || "Competitor",
-      rating: 2400,
-      maxRating: 2550,
-      rank: "Grandmaster",
-      country: "International",
-      flag: "🌐",
+      username: username || "",
+      displayName: username || "",
+      email: "",
+      rating: 0,
+      maxRating: 0,
+      rank: "Unranked",
+      globalRank: 0,
+      country: "",
+      flag: "",
       avatar: null,
-      university: "Independent Competitive Programmer",
-      bio: "Competitive programming enthusiast and algorithm solver.",
-      problemsSolved: 650,
-      contestsParticipated: 42,
-      streak: 15,
-      joinedDate: "2023-01-10",
-      friends: ["tourist", "jiangly"],
-      followers: ["tourist"],
-      contribution: 35,
+      university: "",
+      bio: "",
+      problemsSolved: 0,
+      contestsParticipated: 0,
+      joinedDate: "",
+      friends: [],
+      followers: [],
+      contribution: 0,
+      hideFriendsAdded: false,
+      hideWhoAddedMe: false,
     };
-  }, [username, currentUser]);
+  }, [profileData, username]);
 
   const isSelf = currentUser && currentUser.username === targetUser.username;
-  const user = isSelf ? currentUser : targetUser;
+  const user = targetUser;
 
   // Active section tab: starts cleanly on 'main' for every profile
   const [activeTab, setActiveTab] = useState("main");
@@ -198,23 +271,29 @@ function UserProfileContent({ username }) {
   // Settings form state
   const [settingsHandle, setSettingsHandle] = useState(user.username || "");
   const [settingsName, setSettingsName] = useState(user.displayName || "");
-  const [settingsEmail, setSettingsEmail] = useState(user.email || "tourist@cp.dev");
-  const [settingsCountry, setSettingsCountry] = useState(user.country || "Belarus");
-  const [settingsFlag, setSettingsFlag] = useState(user.flag || "🇧🇾");
-  const [settingsUniversity, setSettingsUniversity] = useState(
-    user.university || "ITMO University",
-  );
-  const [settingsBio, setSettingsBio] = useState(
-    user.bio || "Competitive programmer & algorithm enthusiast.",
-  );
-  const [settingsAvatar, setSettingsAvatar] = useState(
-    user.avatar ||
-      "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80",
-  );
+  const [settingsEmail, setSettingsEmail] = useState(user.email || "");
+  const [settingsCountry, setSettingsCountry] = useState(user.country || "");
+  const [settingsFlag, setSettingsFlag] = useState(user.flag || "");
+  const [settingsUniversity, setSettingsUniversity] = useState(user.university || "");
+  const [settingsBio, setSettingsBio] = useState(user.bio || "");
+  const [settingsAvatar, setSettingsAvatar] = useState(user.avatar || "");
 
   // Privacy checkboxes state (Block everyone from seeing friends I added / who added me)
   const [hideFriendsAdded, setHideFriendsAdded] = useState(Boolean(user.hideFriendsAdded));
   const [hideWhoAddedMe, setHideWhoAddedMe] = useState(Boolean(user.hideWhoAddedMe));
+
+  useEffect(() => {
+    setSettingsHandle(user.username || "");
+    setSettingsName(user.displayName || "");
+    setSettingsEmail(user.email || "");
+    setSettingsCountry(user.country || "");
+    setSettingsFlag(user.flag || "");
+    setSettingsUniversity(user.university || "");
+    setSettingsBio(user.bio || "");
+    setSettingsAvatar(user.avatar || "");
+    setHideFriendsAdded(Boolean(user.hideFriendsAdded));
+    setHideWhoAddedMe(Boolean(user.hideWhoAddedMe));
+  }, [user]);
 
   // Friends search and add state
   const [friendSearch, setFriendSearch] = useState("");
@@ -259,9 +338,8 @@ function UserProfileContent({ username }) {
 
   // Submissions for this user
   const userSubmissions = useMemo(() => {
-    const list = globalSubmissions || mockData.submissions;
-    return list.filter((s) => s.username === user.username || s.userId === user.id || isSelf);
-  }, [globalSubmissions, user.username, user.id, isSelf]);
+    return profileData?.submissions || [];
+  }, [profileData]);
 
   const filteredSubmissions = useMemo(() => {
     if (verdictFilter === "ALL") return userSubmissions;
@@ -275,10 +353,10 @@ function UserProfileContent({ username }) {
   }, [allProblemsList, favorites]);
 
   // Heatmap dataset
-  const heatmapDays = useMemo(
-    () => generateYearlyActivity(user.problemsSolved, user.streak),
-    [user.problemsSolved, user.streak],
-  );
+  const dailyActivity = profileData?.dailyActivity || [];
+  const heatmapDays = useMemo(() => generateYearlyActivity(dailyActivity), [dailyActivity]);
+  const activityStreaks = useMemo(() => getActivityStreaks(dailyActivity), [dailyActivity]);
+  const activitySubmissionCount = heatmapDays.reduce((sum, day) => sum + day.count, 0);
 
   // Helper to map handles to full user objects
   const mapHandlesToUsers = (handles) => {
@@ -303,24 +381,13 @@ function UserProfileContent({ username }) {
 
   // 1. Friends THIS user added ("Following")
   const userFollowingList = useMemo(() => {
-    const handles = isSelf
-      ? currentUser?.friends || []
-      : targetUser?.friends || ["tourist", "jiangly", "Benq"];
-    return mapHandlesToUsers(handles);
-  }, [isSelf, currentUser?.friends, targetUser?.friends]);
+    return mapHandlesToUsers(targetUser?.friends || []);
+  }, [targetUser?.friends]);
 
   // 2. Users WHO ADDED this user as a friend ("Followers")
   const userFollowersList = useMemo(() => {
-    // Find all users where (u.friends || []).includes(user.username)
-    const directFollowers = mockData.users
-      .filter((u) => (u.friends || []).includes(user.username) && u.username !== user.username)
-      .map((u) => u.username);
-
-    // Also include any followers listed in targetUser.followers
-    const fallbackFollowers = targetUser.followers || ["tourist", "jiangly", "Um_nik"];
-    const mergedHandles = Array.from(new Set([...directFollowers, ...fallbackFollowers]));
-    return mapHandlesToUsers(mergedHandles);
-  }, [user.username, targetUser.followers]);
+    return mapHandlesToUsers(targetUser.followers || []);
+  }, [targetUser.followers]);
 
   // Current active friends list based on sub-tab
   const currentFriendsData = friendsSubTab === "following" ? userFollowingList : userFollowersList;
@@ -334,6 +401,18 @@ function UserProfileContent({ username }) {
         f.country?.toLowerCase().includes(friendSearch.toLowerCase()),
     );
   }, [currentFriendsData, friendSearch]);
+
+  if (profileLoading) {
+    return <div className="max-w-6xl mx-auto px-4 py-8 text-slate-300">Loading profile…</div>;
+  }
+
+  if (profileError) {
+    return (
+      <div role="alert" className="max-w-6xl mx-auto px-4 py-8 text-rose-300">
+        Could not load this profile: {profileError}
+      </div>
+    );
+  }
 
   const handleAddFriendSubmit = (e) => {
     e.preventDefault();
@@ -393,21 +472,13 @@ function UserProfileContent({ username }) {
     }
   };
 
-  const ratingHistory = mockData.ratingHistory || [];
-  const pastContests = mockData.contests.filter((c) => c.status === "past");
-
-  const solvedRatingDistribution = [
-    { rating: "800", count: 420, color: "#9ca3af" },
-    { rating: "1000", count: 380, color: "#9ca3af" },
-    { rating: "1200", count: 510, color: "#4ade80" },
-    { rating: "1400", count: 460, color: "#2dd4bf" },
-    { rating: "1600", count: 390, color: "#60a5fa" },
-    { rating: "1900", count: 280, color: "#c084fc" },
-    { rating: "2200", count: 195, color: "#fbbf24" },
-    { rating: "2400", count: 120, color: "#fb923c" },
-    { rating: "2600", count: 65, color: "#f43f5e" },
-    { rating: "3000+", count: 27, color: "#f87171" },
-  ];
+  const ratingHistory = profileData?.ratingHistory || [];
+  const pastContests = profileData?.pastContests || [];
+  const solvedRatingDistribution = (profileData?.solvedRatingDistribution || []).map((item) => ({
+    ...item,
+    rating: String(item.rating),
+    color: getDistributionColor(item.rating),
+  }));
 
   return (
     <div className="max-w-6xl mx-auto px-4 py-8 space-y-6">
@@ -500,7 +571,7 @@ function UserProfileContent({ username }) {
 
                 <div className="space-y-2">
                   <div className="text-xs uppercase font-mono tracking-wider font-bold text-red-500">
-                    {user.rank || "Legendary Grandmaster"}
+                    {user.rank || "Unranked"}
                   </div>
 
                   <div className="flex items-center space-x-3">
@@ -566,9 +637,8 @@ function UserProfileContent({ username }) {
                       <span>
                         Registered:{" "}
                         <strong className="text-white font-bold">
-                          {formatDate(user.joinedDate || "2019-03-15")}
+                          {user.joinedDate ? formatDate(user.joinedDate) : "—"}
                         </strong>{" "}
-                        (5 years ago)
                       </span>
                     </div>
 
@@ -576,8 +646,10 @@ function UserProfileContent({ username }) {
                     <div className="flex items-center space-x-2.5 text-xs text-slate-300 font-mono">
                       <Clock size={14} className="text-emerald-400 shrink-0" />
                       <span>
-                        Last visit: <strong className="text-white font-bold">Just now</strong> •{" "}
-                        <span className="text-emerald-400 font-semibold">Currently Online</span>
+                        Last visit:{" "}
+                        <strong className="text-white font-bold">
+                          {user.lastLogin ? formatRelativeTime(user.lastLogin) : "Unknown"}
+                        </strong>
                       </span>
                     </div>
 
@@ -587,7 +659,7 @@ function UserProfileContent({ username }) {
                       <span>
                         Contribution:{" "}
                         <strong className="text-emerald-400 font-bold">
-                          +{user.contribution || 148}
+                          +{user.contribution ?? 0}
                         </strong>
                       </span>
                     </div>
@@ -636,14 +708,14 @@ function UserProfileContent({ username }) {
                   {user.rating}
                 </div>
                 <div className="text-xs text-slate-400 mt-1">
-                  max.{" "}
-                  <strong className="text-red-500 font-bold">
-                    {user.rank || "legendary grandmaster"}
-                  </strong>
-                  , <strong className="text-slate-200">{user.maxRating || 3979}</strong>
+                  max. <strong className="text-red-500 font-bold">{user.rank || "Unranked"}</strong>
+                  , <strong className="text-slate-200">{user.maxRating ?? 0}</strong>
                 </div>
                 <div className="text-[11px] text-slate-500 mt-1">
-                  Global Rank: <strong className="text-white">#{user.globalRank || 1}</strong>
+                  Global Rank:{" "}
+                  <strong className="text-white">
+                    {user.globalRank > 0 ? `#${user.globalRank}` : "—"}
+                  </strong>
                 </div>
               </div>
             </div>
@@ -655,7 +727,7 @@ function UserProfileContent({ username }) {
                   Problems Solved
                 </div>
                 <div className="text-xl font-bold font-mono text-emerald-400 mt-0.5">
-                  {user.problemsSolved?.toLocaleString() || "2,847"}
+                  {user.problemsSolved?.toLocaleString() ?? "0"}
                 </div>
               </div>
               <div className="bg-slate-900/60 border border-slate-800/80 rounded-lg p-3">
@@ -663,14 +735,14 @@ function UserProfileContent({ username }) {
                   Contests Played
                 </div>
                 <div className="text-xl font-bold font-mono text-blue-400 mt-0.5">
-                  {user.contestsParticipated || 312}
+                  {user.contestsParticipated ?? 0}
                 </div>
               </div>
               <div className="bg-slate-900/60 border border-slate-800/80 rounded-lg p-3">
                 <div className="text-[11px] text-slate-400 uppercase font-mono">Current Streak</div>
                 <div className="text-xl font-bold font-mono text-amber-400 mt-0.5 flex items-center justify-center space-x-1">
                   <Flame size={18} />
-                  <span>{user.streak || 47} days</span>
+                  <span>{activityStreaks.currentStreak} days</span>
                 </div>
               </div>
               <div className="bg-slate-900/60 border border-slate-800/80 rounded-lg p-3">
@@ -678,7 +750,7 @@ function UserProfileContent({ username }) {
                   Total Submissions
                 </div>
                 <div className="text-xl font-bold font-mono text-purple-400 mt-0.5">
-                  {userSubmissions.length + 3120}
+                  {userSubmissions.length.toLocaleString()}
                 </div>
               </div>
             </div>
@@ -695,17 +767,19 @@ function UserProfileContent({ username }) {
                   <span>Annual Submission Heatmap</span>
                 </h2>
                 <div className="text-xs text-slate-400 mt-0.5">
-                  {(user.problemsSolved || 2847).toLocaleString()} submissions in the last 364 days
+                  {activitySubmissionCount.toLocaleString()} submissions in the last 364 days
                 </div>
               </div>
 
               <div className="text-xs font-mono text-slate-400 flex items-center space-x-3">
                 <span>
-                  Streak: <strong className="text-amber-400">{user.streak || 47} days</strong>
+                  Streak:{" "}
+                  <strong className="text-amber-400">{activityStreaks.currentStreak} days</strong>
                 </span>
                 <span>•</span>
                 <span>
-                  Max Streak: <strong className="text-emerald-400">89 days</strong>
+                  Max Streak:{" "}
+                  <strong className="text-emerald-400">{activityStreaks.maxStreak} days</strong>
                 </span>
               </div>
             </div>
@@ -773,37 +847,43 @@ function UserProfileContent({ username }) {
             </div>
 
             <div className="h-64 w-full bg-slate-950/60 border border-slate-800 rounded-lg p-3">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={ratingHistory}>
-                  <XAxis dataKey="date" stroke="#64748b" fontSize={10} tickLine={false} />
-                  <YAxis
-                    domain={["auto", "auto"]}
-                    stroke="#64748b"
-                    fontSize={10}
-                    tickLine={false}
-                  />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: "#0f172a",
-                      borderColor: "#334155",
-                      borderRadius: "8px",
-                      color: "#f8fafc",
-                      fontSize: "11px",
-                    }}
-                    formatter={(val, name, item) => [
-                      `${val} (Δ ${item.payload.change > 0 ? "+" : ""}${item.payload.change})`,
-                      "Rating",
-                    ]}
-                  />
-                  <Line
-                    type="monotone"
-                    dataKey="newRating"
-                    stroke="#38bdf8"
-                    strokeWidth={2.5}
-                    dot={{ r: 3.5, fill: "#38bdf8" }}
-                  />
-                </LineChart>
-              </ResponsiveContainer>
+              {ratingHistory.length ? (
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={ratingHistory}>
+                    <XAxis dataKey="date" stroke="#64748b" fontSize={10} tickLine={false} />
+                    <YAxis
+                      domain={["auto", "auto"]}
+                      stroke="#64748b"
+                      fontSize={10}
+                      tickLine={false}
+                    />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: "#0f172a",
+                        borderColor: "#334155",
+                        borderRadius: "8px",
+                        color: "#f8fafc",
+                        fontSize: "11px",
+                      }}
+                      formatter={(value, name, item) => [
+                        `${value} (Δ ${item.payload.change > 0 ? "+" : ""}${item.payload.change})`,
+                        "Rating",
+                      ]}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="newRating"
+                      stroke="#38bdf8"
+                      strokeWidth={2.5}
+                      dot={{ r: 3.5, fill: "#38bdf8" }}
+                    />
+                  </LineChart>
+                </ResponsiveContainer>
+              ) : (
+                <div className="h-full flex items-center justify-center text-xs text-slate-400">
+                  No rated contest history yet.
+                </div>
+              )}
             </div>
           </div>
 
@@ -817,21 +897,27 @@ function UserProfileContent({ username }) {
             </div>
 
             <div className="h-60 w-full bg-slate-950/60 border border-slate-800 rounded-lg p-3">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={solvedRatingDistribution}>
-                  <XAxis dataKey="rating" stroke="#64748b" fontSize={10} tickLine={false} />
-                  <YAxis stroke="#64748b" fontSize={10} tickLine={false} />
-                  <Tooltip
-                    content={<CustomDistributionTooltip />}
-                    cursor={{ fill: "rgba(255, 255, 255, 0.05)" }}
-                  />
-                  <Bar dataKey="count" radius={[3, 3, 0, 0]}>
-                    {solvedRatingDistribution.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={entry.color} />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
+              {solvedRatingDistribution.length ? (
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={solvedRatingDistribution}>
+                    <XAxis dataKey="rating" stroke="#64748b" fontSize={10} tickLine={false} />
+                    <YAxis stroke="#64748b" fontSize={10} tickLine={false} />
+                    <Tooltip
+                      content={<CustomDistributionTooltip />}
+                      cursor={{ fill: "rgba(255, 255, 255, 0.05)" }}
+                    />
+                    <Bar dataKey="count" radius={[3, 3, 0, 0]}>
+                      {solvedRatingDistribution.map((entry, index) => (
+                        <Cell key={`cell-${index}`} fill={entry.color} />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              ) : (
+                <div className="h-full flex items-center justify-center text-xs text-slate-400">
+                  No solved problems with rating data yet.
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -1325,64 +1411,79 @@ function UserProfileContent({ username }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {pastContests.map((c, i) => {
-                    const hist = ratingHistory[i] || {};
-                    const delta = c.ratingChange || hist.change || 18;
-                    const isPositive = delta >= 0;
-                    const oldR = hist.oldRating || user.rating - delta;
-                    const newR = hist.newRating || user.rating;
+                  {pastContests.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="text-center py-8 text-slate-400 text-xs">
+                        No contest history available.
+                      </td>
+                    </tr>
+                  ) : (
+                    pastContests.map((contest) => {
+                      const delta = contest.ratingChange;
+                      const oldRating = contest.oldRating;
+                      const newRating = contest.newRating;
+                      const isPositive = delta !== null && delta >= 0;
 
-                    return (
-                      <tr key={c.id}>
-                        <td>
-                          <Link
-                            to={`/contests/${c.id}`}
-                            className="font-bold text-slate-200 hover:text-blue-400 transition"
-                          >
-                            {c.name}
-                          </Link>
-                          <span className="text-[11px] text-slate-500 block">
-                            {c.type || "Rated Round"}
-                          </span>
-                        </td>
-                        <td className="text-center font-mono text-xs text-slate-400">
-                          {formatDate(c.startTime || hist.date)}
-                        </td>
-                        <td className="text-center font-mono font-bold text-slate-200 text-sm">
-                          #{c.yourRank || i + 1}
-                        </td>
-                        <td className="text-center font-mono text-xs text-slate-300 font-bold">
-                          5 / 5
-                        </td>
-                        <td className="text-center font-mono font-semibold text-slate-400 text-xs">
-                          {oldR}
-                        </td>
-                        <td className="text-center font-mono font-bold text-sm">
-                          <span
-                            className={`inline-block px-2 py-0.5 rounded text-xs ${
-                              isPositive
-                                ? "bg-emerald-950/60 text-emerald-400 border border-emerald-500/30"
-                                : "bg-rose-950/60 text-rose-400 border border-rose-500/30"
-                            }`}
-                          >
-                            {isPositive ? `+${delta}` : delta}
-                          </span>
-                        </td>
-                        <td className="text-center font-mono font-extrabold text-sm">
-                          <span className={getRatingColor(newR)}>{newR}</span>
-                        </td>
-                        <td className="text-right">
-                          <Link
-                            to={`/contests/${c.id}`}
-                            className="px-3 py-1 bg-slate-800 hover:bg-slate-700 text-blue-400 font-semibold rounded text-xs transition inline-flex items-center space-x-1"
-                          >
-                            <span>Standings</span>
-                            <ChevronRight size={12} />
-                          </Link>
-                        </td>
-                      </tr>
-                    );
-                  })}
+                      return (
+                        <tr key={contest.id}>
+                          <td>
+                            <Link
+                              to={`/contests/${contest.code || contest.id}`}
+                              className="font-bold text-slate-200 hover:text-blue-400 transition"
+                            >
+                              {contest.name}
+                            </Link>
+                            <span className="text-[11px] text-slate-500 block">
+                              {contest.type || "Contest"}
+                            </span>
+                          </td>
+                          <td className="text-center font-mono text-xs text-slate-400">
+                            {contest.startTime ? formatDate(contest.startTime) : "—"}
+                          </td>
+                          <td className="text-center font-mono font-bold text-slate-200 text-sm">
+                            {contest.rank ? `#${contest.rank}` : "—"}
+                          </td>
+                          <td className="text-center font-mono text-xs text-slate-300 font-bold">
+                            {contest.solvedCount} / {contest.totalProblems}
+                          </td>
+                          <td className="text-center font-mono font-semibold text-slate-400 text-xs">
+                            {oldRating ?? "—"}
+                          </td>
+                          <td className="text-center font-mono font-bold text-sm">
+                            {delta === null ? (
+                              "—"
+                            ) : (
+                              <span
+                                className={`inline-block px-2 py-0.5 rounded text-xs ${
+                                  isPositive
+                                    ? "bg-emerald-950/60 text-emerald-400 border border-emerald-500/30"
+                                    : "bg-rose-950/60 text-rose-400 border border-rose-500/30"
+                                }`}
+                              >
+                                {isPositive ? `+${delta}` : delta}
+                              </span>
+                            )}
+                          </td>
+                          <td className="text-center font-mono font-extrabold text-sm">
+                            {newRating === null ? (
+                              "—"
+                            ) : (
+                              <span className={getRatingColor(newRating)}>{newRating}</span>
+                            )}
+                          </td>
+                          <td className="text-right">
+                            <Link
+                              to={`/contests/${contest.code || contest.id}`}
+                              className="px-3 py-1 bg-slate-800 hover:bg-slate-700 text-blue-400 font-semibold rounded text-xs transition inline-flex items-center space-x-1"
+                            >
+                              <span>Standings</span>
+                              <ChevronRight size={12} />
+                            </Link>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
                 </tbody>
               </table>
             </div>

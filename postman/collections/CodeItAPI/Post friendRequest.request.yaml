@@ -1,0 +1,25 @@
+$kind: http-request
+description: ""
+url: http://localhost:8080/api/friends/requests
+method: POST
+headers:
+  - key: Content-Type
+    value: application/json
+    disabled: false
+    description: ""
+  - key: X-Username
+    value: ahmed_cp
+    disabled: false
+    description: ""
+  - key: X-User-Role
+    value: Admin
+    disabled: true
+    description: ""
+body:
+  type: json
+  content: "{\r
+
+    \  \"target_username\": \"youssef_cpp\"\r
+
+    }"
+order: 7000

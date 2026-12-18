@@ -122,4 +122,97 @@ func TestRouterHealthAndFallbacks(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("Gin user profile routes are wired with auth and do not break existing routes", func(t *testing.T) {
+		// Public profile retrieval route hits Gin handler -> 503 with nil DB
+		req := httptest.NewRequest(http.MethodGet, "/api/users/ahmed_cp", nil)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusServiceUnavailable {
+			t.Fatalf("GET /api/users/ahmed_cp with nil db: got %d, want 503", rec.Code)
+		}
+
+		// Protected /api/profile without token -> 401
+		req = httptest.NewRequest(http.MethodGet, "/api/profile", nil)
+		rec = httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("GET /api/profile without auth: got %d, want 401", rec.Code)
+		}
+
+		// Protected PATCH /api/users/ahmed_cp with different user -> 403
+		req = httptest.NewRequest(http.MethodPatch, "/api/users/ahmed_cp", strings.NewReader(`{"bio":"hi"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Username", "other_user")
+		req.Header.Set("X-User-Role", "User")
+		rec = httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("PATCH /api/users/ahmed_cp by non-owner: got %d, want 403", rec.Code)
+		}
+
+		// Protected PATCH /api/users/ahmed_cp by owner with valid payload -> 503 (nil DB)
+		req = httptest.NewRequest(http.MethodPatch, "/api/users/ahmed_cp", strings.NewReader(`{"bio":"hi"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Username", "ahmed_cp")
+		rec = httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusServiceUnavailable {
+			t.Fatalf("PATCH /api/users/ahmed_cp by owner with nil db: got %d, want 503", rec.Code)
+		}
+
+		// Gin contest rating routes
+		req = httptest.NewRequest(http.MethodGet, "/api/contests/DEMO-CF-001/ratings", nil)
+		rec = httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusServiceUnavailable {
+			t.Fatalf("GET /api/contests/DEMO-CF-001/ratings with nil db: got %d, want 503", rec.Code)
+		}
+
+		req = httptest.NewRequest(http.MethodPost, "/api/contests/DEMO-CF-001/ratings", nil)
+		req.Header.Set("X-Username", "admin_demo")
+		req.Header.Set("X-User-Role", "Admin")
+		rec = httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusServiceUnavailable {
+			t.Fatalf("POST /api/contests/DEMO-CF-001/ratings with nil db: got %d, want 503", rec.Code)
+		}
+
+		// Gin user stats & activity routes
+		req = httptest.NewRequest(http.MethodGet, "/api/users/ahmed_cp/stats", nil)
+		rec = httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusServiceUnavailable {
+			t.Fatalf("GET /api/users/ahmed_cp/stats with nil db: got %d, want 503", rec.Code)
+		}
+
+		req = httptest.NewRequest(http.MethodGet, "/api/users/ahmed_cp/activity", nil)
+		rec = httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusServiceUnavailable {
+			t.Fatalf("GET /api/users/ahmed_cp/activity with nil db: got %d, want 503", rec.Code)
+		}
+
+		req = httptest.NewRequest(http.MethodGet, "/api/dashboard/stats", nil)
+		rec = httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("GET /api/dashboard/stats without auth: got %d, want 401", rec.Code)
+		}
+
+		// Gin friendship routes
+		req = httptest.NewRequest(http.MethodGet, "/api/friends", nil)
+		rec = httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("GET /api/friends without auth: got %d, want 401", rec.Code)
+		}
+
+		req = httptest.NewRequest(http.MethodGet, "/api/users/ahmed_cp/friends", nil)
+		rec = httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusServiceUnavailable {
+			t.Fatalf("GET /api/users/ahmed_cp/friends with nil db: got %d, want 503", rec.Code)
+		}
+	})
 }

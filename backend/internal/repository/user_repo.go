@@ -132,6 +132,9 @@ func (r *UserRepository) GetAllUsers(ctx context.Context, search, countryCode st
 }
 
 func (r *UserRepository) GetUserProfile(ctx context.Context, username string) (*model.UserProfileResponse, error) {
+	if r == nil || r.db == nil {
+		return nil, ErrNilDB
+	}
 	query := `
 		WITH ranked AS (
 			SELECT
@@ -365,6 +368,9 @@ func (r *UserRepository) GetUserProfile(ctx context.Context, username string) (*
 }
 
 func (r *UserRepository) UpdateUserProfile(ctx context.Context, currentUsername string, req model.UpdateUserProfileRequest) (*model.UserProfileResponse, error) {
+	if r == nil || r.db == nil {
+		return nil, ErrNilDB
+	}
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -380,12 +386,21 @@ func (r *UserRepository) UpdateUserProfile(ctx context.Context, currentUsername 
 	if newUsername == "" {
 		newUsername = currentUsername
 	}
-	if strings.TrimSpace(req.Email) != "" {
+	newEmail := strings.TrimSpace(req.Email)
+	if newEmail != "" {
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE dbo.users
 			SET username = @p2, email = @p3, updated_at = SYSDATETIMEOFFSET()
 			WHERE user_id = @p1
-		`, userID, newUsername, strings.TrimSpace(req.Email)); err != nil {
+		`, userID, newUsername, newEmail); err != nil {
+			return nil, err
+		}
+	} else if newUsername != currentUsername {
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE dbo.users
+			SET username = @p2, updated_at = SYSDATETIMEOFFSET()
+			WHERE user_id = @p1
+		`, userID, newUsername); err != nil {
 			return nil, err
 		}
 	}

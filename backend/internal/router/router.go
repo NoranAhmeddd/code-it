@@ -12,6 +12,7 @@ import (
 	"github.com/NoranAhmeddd/code-it/backend/internal/response"
 	"github.com/NoranAhmeddd/code-it/backend/internal/service"
 	"github.com/NoranAhmeddd/code-it/backend/internal/ws"
+	"github.com/gin-gonic/gin"
 )
 
 // New constructs the main HTTP router and middleware pipeline for the API.
@@ -28,12 +29,20 @@ func New(cfg *config.Config, db *sql.DB) http.Handler {
 	problemHandler := handler.NewProblemHandler(problemRepo)
 	userRepo := repository.NewUserRepository(db)
 	leaderboardHandler := handler.NewLeaderboardHandler(userRepo)
+	profileHandler := handler.NewProfileHandler(userRepo)
 
 	contestRepo := repository.NewContestRepository(db)
 	submissionRepo := repository.NewSubmissionRepository(db)
 	standingsHub := ws.NewStandingsHub()
 	standingsService := service.NewContestStandingsService(contestRepo, submissionRepo, standingsHub)
+	ratingService := service.NewContestRatingService(contestRepo, standingsService)
+	statsService := service.NewStatsService(userRepo)
+	friendshipRepo := repository.NewFriendshipRepository(db)
+	friendshipService := service.NewFriendshipService(friendshipRepo)
 	contestHandler := handler.NewContestHandler(contestRepo, standingsService, standingsHub, corsOrigin)
+	ratingHandler := handler.NewRatingHandler(ratingService)
+	statsHandler := handler.NewStatsHandler(statsService)
+	friendshipHandler := handler.NewFriendshipHandler(friendshipService)
 	submissionHandler := handler.NewSubmissionHandlerWithCallbackToken(
 		submissionRepo,
 		standingsService,
@@ -72,6 +81,74 @@ func New(cfg *config.Config, db *sql.DB) http.Handler {
 	mux.HandleFunc("POST /api/submissions/{id}/judge", submissionHandler.JudgeSubmission)
 
 	// Planned backend modules plug in here (e.g., auth, blogs).
+
+	// User profile management APIs (Gin framework)
+	gin.SetMode(gin.ReleaseMode)
+	ginEngine := gin.New()
+	ginEngine.Use(gin.Recovery())
+
+	authMiddleware := middleware.RequireGinAuth()
+	ownerOrAdmin := middleware.RequireProfileOwnerOrAdmin("username")
+
+	ginEngine.GET("/api/users/:username", profileHandler.GetProfile)
+	ginEngine.GET("/api/users/:username/profile", profileHandler.GetProfile)
+	ginEngine.PUT("/api/users/:username", authMiddleware, ownerOrAdmin, profileHandler.UpdateProfile)
+	ginEngine.PATCH("/api/users/:username", authMiddleware, ownerOrAdmin, profileHandler.UpdateProfile)
+	ginEngine.PUT("/api/users/:username/profile", authMiddleware, ownerOrAdmin, profileHandler.UpdateProfile)
+	ginEngine.PATCH("/api/users/:username/profile", authMiddleware, ownerOrAdmin, profileHandler.UpdateProfile)
+	ginEngine.GET("/api/profile", authMiddleware, profileHandler.GetMyProfile)
+	ginEngine.PUT("/api/profile", authMiddleware, profileHandler.UpdateMyProfile)
+	ginEngine.PATCH("/api/profile", authMiddleware, profileHandler.UpdateMyProfile)
+
+	// Contest Elo rating APIs (Gin framework)
+	ginEngine.GET("/api/contests/:id/ratings", ratingHandler.GetContestRatings)
+	ginEngine.POST("/api/contests/:id/ratings", authMiddleware, ratingHandler.FinalizeContestRatings)
+	ginEngine.POST("/api/contests/:id/finalize-ratings", authMiddleware, ratingHandler.FinalizeContestRatings)
+
+	// User statistics & activity tracking APIs (Gin framework)
+	ginEngine.GET("/api/users/:username/stats", statsHandler.GetUserStats)
+	ginEngine.GET("/api/users/:username/statistics", statsHandler.GetUserStats)
+	ginEngine.GET("/api/users/:username/activity", statsHandler.GetUserActivity)
+	ginEngine.GET("/api/dashboard/stats", authMiddleware, statsHandler.GetDashboardStats)
+	ginEngine.GET("/api/profile/stats", authMiddleware, statsHandler.GetDashboardStats)
+
+	// User relationship / friendship APIs (Gin framework)
+	ginEngine.GET("/api/friends", authMiddleware, friendshipHandler.GetMyFriends)
+	ginEngine.GET("/api/users/:username/friends", friendshipHandler.GetUserFriends)
+	ginEngine.GET("/api/friends/requests", authMiddleware, friendshipHandler.GetMyFriendRequests)
+	ginEngine.GET("/api/users/:username/friend-requests", authMiddleware, ownerOrAdmin, friendshipHandler.GetUserFriendRequests)
+	ginEngine.POST("/api/friends/requests", authMiddleware, friendshipHandler.SendFriendRequest)
+	ginEngine.POST("/api/friends/requests/:username/accept", authMiddleware, friendshipHandler.AcceptFriendRequest)
+	ginEngine.POST("/api/friends/requests/:username/reject", authMiddleware, friendshipHandler.RejectFriendRequest)
+	ginEngine.DELETE("/api/friends/requests/:username", authMiddleware, friendshipHandler.CancelFriendRequest)
+	ginEngine.DELETE("/api/friends/:username", authMiddleware, friendshipHandler.RemoveFriend)
+
+	mux.Handle("GET /api/users/{username}", ginEngine)
+	mux.Handle("GET /api/users/{username}/profile", ginEngine)
+	mux.Handle("PUT /api/users/{username}", ginEngine)
+	mux.Handle("PATCH /api/users/{username}", ginEngine)
+	mux.Handle("PUT /api/users/{username}/profile", ginEngine)
+	mux.Handle("PATCH /api/users/{username}/profile", ginEngine)
+	mux.Handle("GET /api/profile", ginEngine)
+	mux.Handle("PUT /api/profile", ginEngine)
+	mux.Handle("PATCH /api/profile", ginEngine)
+	mux.Handle("GET /api/contests/{id}/ratings", ginEngine)
+	mux.Handle("POST /api/contests/{id}/ratings", ginEngine)
+	mux.Handle("POST /api/contests/{id}/finalize-ratings", ginEngine)
+	mux.Handle("GET /api/users/{username}/stats", ginEngine)
+	mux.Handle("GET /api/users/{username}/statistics", ginEngine)
+	mux.Handle("GET /api/users/{username}/activity", ginEngine)
+	mux.Handle("GET /api/dashboard/stats", ginEngine)
+	mux.Handle("GET /api/profile/stats", ginEngine)
+	mux.Handle("GET /api/friends", ginEngine)
+	mux.Handle("GET /api/users/{username}/friends", ginEngine)
+	mux.Handle("GET /api/friends/requests", ginEngine)
+	mux.Handle("GET /api/users/{username}/friend-requests", ginEngine)
+	mux.Handle("POST /api/friends/requests", ginEngine)
+	mux.Handle("POST /api/friends/requests/{username}/accept", ginEngine)
+	mux.Handle("POST /api/friends/requests/{username}/reject", ginEngine)
+	mux.Handle("DELETE /api/friends/requests/{username}", ginEngine)
+	mux.Handle("DELETE /api/friends/{username}", ginEngine)
 
 	// Consistent JSON 404 fallback
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
