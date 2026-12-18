@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -32,8 +33,13 @@ func NewCleanupManager(runner CommandRunner, baseTempDir string) (*CleanupManage
 	if err != nil {
 		return nil, fmt.Errorf("resolve base temp dir: %w", err)
 	}
-	if err := os.MkdirAll(absBase, 0o755); err != nil {
+	if err := os.MkdirAll(absBase, 0o700); err != nil {
 		return nil, fmt.Errorf("create base temp dir %s: %w", absBase, err)
+	}
+	if runtime.GOOS != "windows" {
+		if err := os.Chmod(absBase, 0o700); err != nil {
+			return nil, fmt.Errorf("restrict base temp dir %s: %w", absBase, err)
+		}
 	}
 	return &CleanupManager{
 		runner:      runner,
@@ -55,8 +61,12 @@ func (c *CleanupManager) CreateWorkspace(submissionID int64) (string, error) {
 	suffix := randomHex(6)
 	dirName := fmt.Sprintf("sub-%d-%s", submissionID, suffix)
 	workDir := filepath.Join(c.baseTempDir, dirName)
-	if err := os.MkdirAll(workDir, 0o755); err != nil {
+	if err := os.Mkdir(workDir, 0o700); err != nil {
 		return "", fmt.Errorf("create workspace %s: %w", workDir, err)
+	}
+	if err := os.Chmod(workDir, 0o777); err != nil {
+		_ = os.Remove(workDir)
+		return "", fmt.Errorf("make workspace writable by judge container: %w", err)
 	}
 	return workDir, nil
 }

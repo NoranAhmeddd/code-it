@@ -8,7 +8,7 @@ $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $ManifestPath = Join-Path $ScriptDir "versions.json"
 $Manifest = Get-Content -Raw -Path $ManifestPath | ConvertFrom-Json
 
-$Targets = if ($Language) { @($Language.ToLower()) } else { @("cpp", "python", "java") }
+$Targets = if ($Language) { @($Language.ToLower()) } else { @("cpp") }
 
 foreach ($Key in $Targets) {
     $Spec = $Manifest.images.$Key

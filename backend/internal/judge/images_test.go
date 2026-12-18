@@ -7,11 +7,6 @@ import (
 	"testing"
 )
 
-type recordedCmd struct {
-	req CommandRequest
-	res CommandResult
-}
-
 type fakeRunner struct {
 	calls   []CommandRequest
 	handler func(req CommandRequest) CommandResult
@@ -28,29 +23,22 @@ func (f *fakeRunner) Run(_ context.Context, req CommandRequest) CommandResult {
 func TestLoadImageManifestAndEnvOverrides(t *testing.T) {
 	manifestPath := filepath.Join("..", "..", "docker", "judge", "versions.json")
 	t.Setenv("JUDGE_IMAGE_TAG", "2.1.0")
-	t.Setenv("JUDGE_PYTHON_IMAGE", "myregistry.azurecr.io/judge-python:custom")
 
 	m, err := LoadImageManifest(manifestPath)
 	if err != nil {
 		t.Fatalf("LoadImageManifest failed: %v", err)
 	}
-
 	if got := m.Images["cpp"].Reference(); got != "codearena-judge-cpp:2.1.0" {
 		t.Fatalf("unexpected cpp ref: got %q", got)
 	}
-	if got := m.Images["python"].Reference(); got != "myregistry.azurecr.io/judge-python:custom" {
-		t.Fatalf("unexpected python override ref: got %q", got)
-	}
-	if got := m.Images["java"].Reference(); got != "codearena-judge-java:2.1.0" {
-		t.Fatalf("unexpected java ref: got %q", got)
+	if len(m.Images) != 1 {
+		t.Fatalf("expected C++ as the only configured image, got %v", m.Images)
 	}
 }
 
 func TestImageManagerBuildVerifyAndEnsure(t *testing.T) {
 	t.Setenv("JUDGE_IMAGE_TAG", "")
 	t.Setenv("JUDGE_CPP_IMAGE", "")
-	t.Setenv("JUDGE_PYTHON_IMAGE", "")
-	t.Setenv("JUDGE_JAVA_IMAGE", "")
 
 	built := false
 	runner := &fakeRunner{
@@ -70,8 +58,7 @@ func TestImageManagerBuildVerifyAndEnsure(t *testing.T) {
 	}
 
 	mgr := NewImageManager(runner, DefaultImageManifest(), filepath.Join("..", "..", "docker", "judge"))
-
-	if err := mgr.EnsureImage(context.Background(), "python", true); err != nil {
+	if err := mgr.EnsureImage(context.Background(), "cpp", true); err != nil {
 		t.Fatalf("EnsureImage autoBuild failed: %v", err)
 	}
 	if !built {
@@ -82,7 +69,7 @@ func TestImageManagerBuildVerifyAndEnsure(t *testing.T) {
 	for _, c := range runner.calls {
 		if len(c.Args) > 0 && c.Args[0] == "build" {
 			joined := strings.Join(c.Args, " ")
-			if strings.Contains(joined, "codearena-judge-python:1.0.0") && strings.Contains(joined, "IMAGE_VERSION=1.0.0") {
+			if strings.Contains(joined, "codearena-judge-cpp:1.0.0") && strings.Contains(joined, "IMAGE_VERSION=1.0.0") {
 				sawBuildTag = true
 			}
 		}

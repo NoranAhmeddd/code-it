@@ -2,12 +2,14 @@ package handler
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/NoranAhmeddd/code-it/backend/internal/judge"
 	"github.com/NoranAhmeddd/code-it/backend/internal/model"
 	"github.com/NoranAhmeddd/code-it/backend/internal/repository"
 	"github.com/NoranAhmeddd/code-it/backend/internal/response"
@@ -27,24 +29,43 @@ type SubmissionWorkflow interface {
 }
 
 type SubmissionHandler struct {
-	readStore SubmissionReadStore
-	workflow  SubmissionWorkflow
+	readStore     SubmissionReadStore
+	workflow      SubmissionWorkflow
+	callbackToken string
 }
 
 func NewSubmissionHandler(
 	repo *repository.SubmissionRepository,
 	workflow *service.ContestStandingsService,
 ) *SubmissionHandler {
+	return NewSubmissionHandlerWithCallbackToken(repo, workflow, "")
+}
+
+func NewSubmissionHandlerWithCallbackToken(
+	repo *repository.SubmissionRepository,
+	workflow *service.ContestStandingsService,
+	callbackToken string,
+) *SubmissionHandler {
 	return &SubmissionHandler{
-		readStore: repo,
-		workflow:  workflow,
+		readStore:     repo,
+		workflow:      workflow,
+		callbackToken: callbackToken,
 	}
 }
 
 func NewSubmissionHandlerWithDeps(readStore SubmissionReadStore, workflow SubmissionWorkflow) *SubmissionHandler {
+	return NewSubmissionHandlerWithDepsAndCallbackToken(readStore, workflow, "")
+}
+
+func NewSubmissionHandlerWithDepsAndCallbackToken(
+	readStore SubmissionReadStore,
+	workflow SubmissionWorkflow,
+	callbackToken string,
+) *SubmissionHandler {
 	return &SubmissionHandler{
-		readStore: readStore,
-		workflow:  workflow,
+		readStore:     readStore,
+		workflow:      workflow,
+		callbackToken: callbackToken,
 	}
 }
 
@@ -81,8 +102,14 @@ func (h *SubmissionHandler) CreateSubmission(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	r.Body = http.MaxBytesReader(w, r.Body, int64(judge.DefaultMaxSourceCodeBytes+4096))
 	var req model.CreateSubmissionRequest
 	if err := response.DecodeJSON(r, &req); err != nil {
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(err, &maxBytesErr) {
+			response.Error(w, http.StatusRequestEntityTooLarge, "payload_too_large", "Submission request is too large")
+			return
+		}
 		response.Error(w, http.StatusBadRequest, "invalid_json", "Invalid request body")
 		return
 	}
@@ -94,15 +121,25 @@ func (h *SubmissionHandler) CreateSubmission(w http.ResponseWriter, r *http.Requ
 		response.Error(w, http.StatusBadRequest, "invalid_request", "username, problem_code, and source_code are required")
 		return
 	}
-	if req.Language == "" {
-		req.Language = "C++"
+	if len(req.SourceCode) > judge.DefaultMaxSourceCodeBytes {
+		response.Error(w, http.StatusRequestEntityTooLarge, "source_too_large", "Source code exceeds the 256 KB limit")
+		return
 	}
+	if req.Language != "" && !strings.EqualFold(req.Language, "C++") && !strings.EqualFold(req.Language, "cpp") {
+		response.Error(w, http.StatusBadRequest, "unsupported_language", "Only C++17 submissions are currently supported")
+		return
+	}
+	req.Language = "C++"
 
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 
 	sub, err := h.workflow.SubmitAndMaybeBroadcast(ctx, req)
 	if err != nil {
+		if errors.Is(err, repository.ErrNoTestCases) {
+			response.Error(w, http.StatusUnprocessableEntity, "problem_has_no_tests", "This problem cannot be submitted because it has no test cases")
+			return
+		}
 		handleRepoError(w, "create submission", "User, problem, or contest not found", err)
 		return
 	}
@@ -112,6 +149,16 @@ func (h *SubmissionHandler) CreateSubmission(w http.ResponseWriter, r *http.Requ
 
 // JudgeSubmission records a judged verdict and triggers contest score & live standings updates.
 func (h *SubmissionHandler) JudgeSubmission(w http.ResponseWriter, r *http.Request) {
+	if len(h.callbackToken) < judge.MinimumJudgeCallbackTokenLength {
+		response.Error(w, http.StatusServiceUnavailable, "judge_callback_unconfigured", "Judge result callback is not configured")
+		return
+	}
+	expectedAuthorization := "Bearer " + h.callbackToken
+	if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte(expectedAuthorization)) != 1 {
+		response.Error(w, http.StatusUnauthorized, "unauthorized", "Invalid judge callback credentials")
+		return
+	}
+
 	idStr := strings.TrimSpace(r.PathValue("id"))
 	subID, err := strconv.ParseInt(idStr, 10, 64)
 	if err != nil || subID < 1 {

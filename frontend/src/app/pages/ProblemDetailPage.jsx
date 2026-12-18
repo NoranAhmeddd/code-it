@@ -32,28 +32,6 @@ int main() {
     cout << "Ready\\n";
     return 0;
 }`,
-  Python: `import sys
-
-def solve():
-    data = sys.stdin.read().strip().split()
-    if not data:
-        return
-    # Write your solution here
-    print("Ready")
-
-if __name__ == "__main__":
-    solve()`,
-  Java: `import java.io.*;
-import java.util.*;
-
-public class Main {
-    public static void main(String[] args) throws Exception {
-        BufferedReader br = new BufferedReader(new InputStreamReader(System.in));
-        String line = br.readLine();
-        if (line == null) return;
-        System.out.println("Ready");
-    }
-}`,
 };
 
 export default function ProblemDetailPage() {
@@ -364,8 +342,6 @@ export default function ProblemDetailPage() {
                     className="bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-slate-200 font-semibold focus:outline-none focus:border-blue-500"
                   >
                     <option value="C++">C++17 (GNU G++)</option>
-                    <option value="Python">Python 3.11</option>
-                    <option value="Java">Java 17 OpenJDK</option>
                   </select>
                 </div>
 

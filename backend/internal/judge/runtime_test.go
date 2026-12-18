@@ -3,6 +3,8 @@ package judge
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,7 +14,7 @@ import (
 	"github.com/NoranAhmeddd/code-it/backend/internal/model"
 )
 
-func TestCrossLanguageRuntimeRegistry(t *testing.T) {
+func TestCppOnlyRuntimeRegistry(t *testing.T) {
 	reg := DefaultRuntimeRegistry()
 
 	cases := []struct {
@@ -24,10 +26,6 @@ func TestCrossLanguageRuntimeRegistry(t *testing.T) {
 	}{
 		{"C++", "cpp", "main.cpp", true, "cpp"},
 		{"GNU G++17", "cpp", "main.cpp", true, "cpp"},
-		{"Python", "python", "main.py", false, "python"},
-		{"Python 3.11", "python", "main.py", false, "python"},
-		{"Java", "java", "Main.java", true, "java"},
-		{"Java 17", "java", "Main.java", true, "java"},
 	}
 
 	for _, tc := range cases {
@@ -42,22 +40,14 @@ func TestCrossLanguageRuntimeRegistry(t *testing.T) {
 		}
 	}
 
-	// Verify Python isolated flags (-I -B).
-	pyRt, _ := reg.Resolve("Python")
-	pyCmd := strings.Join(pyRt.RunCommand(256), " ")
-	if !strings.Contains(pyCmd, "python3 -I -B /work/main.py") {
-		t.Fatalf("expected isolated Python flags, got %q", pyCmd)
-	}
-
-	// Verify Java memory heap headroom.
-	javaRt, _ := reg.Resolve("Java")
-	javaCmd := strings.Join(javaRt.RunCommand(256), " ")
-	if !strings.Contains(javaCmd, "-Xmx192m") {
-		t.Fatalf("expected -Xmx192m for 256MB Java limit, got %q", javaCmd)
+	for _, unsupported := range []string{"Python", "Java"} {
+		if _, err := reg.Resolve(unsupported); err == nil {
+			t.Fatalf("Resolve(%q) should be unsupported", unsupported)
+		}
 	}
 }
 
-func TestCrossLanguageExecutionVerdictsAndCleanup(t *testing.T) {
+func TestCppExecutionVerdictsAndCleanup(t *testing.T) {
 	tests := []struct {
 		name           string
 		language       string
@@ -68,30 +58,6 @@ func TestCrossLanguageExecutionVerdictsAndCleanup(t *testing.T) {
 		wantMemKB      int64
 	}{
 		{
-			name:       "Python AC with CRLF normalization and memory marker extraction",
-			language:   "Python",
-			sourceCode: "print(int(input()) * 2)",
-			runnerBehavior: func(req CommandRequest, _ *bool) CommandResult {
-				if req.Stdin == "5" {
-					return CommandResult{
-						ExitCode: 0,
-						Stdout:   "10  \r\n\r\n",
-						Stderr:   "__CODEARENA_MEM_KB__=12480\n",
-						Duration: 45 * time.Millisecond,
-					}
-				}
-				return CommandResult{
-					ExitCode: 0,
-					Stdout:   "20\n",
-					Stderr:   "__CODEARENA_MEM_KB__=13100\n",
-					Duration: 52 * time.Millisecond,
-				}
-			},
-			wantVerdict: VerdictAC,
-			wantPassed:  2,
-			wantMemKB:   13100,
-		},
-		{
 			name:       "C++ Compile Error short-circuits before test cases",
 			language:   "C++",
 			sourceCode: "int main() { broken syntax }",
@@ -100,37 +66,6 @@ func TestCrossLanguageExecutionVerdictsAndCleanup(t *testing.T) {
 			},
 			wantVerdict: VerdictCE,
 			wantPassed:  0,
-		},
-		{
-			name:       "Java AC after compile step",
-			language:   "Java",
-			sourceCode: "public class Main { public static void main(String[] a) {} }",
-			runnerBehavior: func(req CommandRequest, _ *bool) CommandResult {
-				joined := strings.Join(req.Args, " ")
-				if strings.Contains(joined, "javac") {
-					return CommandResult{ExitCode: 0}
-				}
-				if req.Stdin == "5" {
-					return CommandResult{ExitCode: 0, Stdout: "10\n", Stderr: "__CODEARENA_MEM_KB__=32000\n", Duration: 120 * time.Millisecond}
-				}
-				return CommandResult{ExitCode: 0, Stdout: "20\n", Stderr: "__CODEARENA_MEM_KB__=34000\n", Duration: 130 * time.Millisecond}
-			},
-			wantVerdict: VerdictAC,
-			wantPassed:  2,
-			wantMemKB:   34000,
-		},
-		{
-			name:       "Python WA stops on first failure",
-			language:   "Python",
-			sourceCode: "print(999)",
-			runnerBehavior: func(req CommandRequest, _ *bool) CommandResult {
-				if req.Stdin == "5" {
-					return CommandResult{ExitCode: 0, Stdout: "10\n", Duration: 20 * time.Millisecond}
-				}
-				return CommandResult{ExitCode: 0, Stdout: "999\n", Duration: 20 * time.Millisecond}
-			},
-			wantVerdict: VerdictWA,
-			wantPassed:  1,
 		},
 		{
 			name:       "C++ TLE triggers container force removal",
@@ -146,35 +81,6 @@ func TestCrossLanguageExecutionVerdictsAndCleanup(t *testing.T) {
 			wantVerdict: VerdictTLE,
 			wantPassed:  0,
 		},
-		{
-			name:       "Java MLE via exit code 137 (OOM kill)",
-			language:   "Java",
-			sourceCode: "public class Main {}",
-			runnerBehavior: func(req CommandRequest, _ *bool) CommandResult {
-				joined := strings.Join(req.Args, " ")
-				if strings.Contains(joined, "javac") {
-					return CommandResult{ExitCode: 0}
-				}
-				return CommandResult{ExitCode: 137, Duration: 180 * time.Millisecond}
-			},
-			wantVerdict: VerdictMLE,
-			wantPassed:  0,
-		},
-		{
-			name:       "Python Runtime Error strips internal metrics marker from error message",
-			language:   "Python",
-			sourceCode: "1/0",
-			runnerBehavior: func(req CommandRequest, _ *bool) CommandResult {
-				return CommandResult{
-					ExitCode: 1,
-					Stderr:   "ZeroDivisionError: division by zero\n__CODEARENA_MEM_KB__=9000\n",
-					Duration: 30 * time.Millisecond,
-				}
-			},
-			wantVerdict: VerdictRE,
-			wantPassed:  0,
-			wantMemKB:   9000,
-		},
 	}
 
 	for _, tc := range tests {
@@ -189,6 +95,7 @@ func TestCrossLanguageExecutionVerdictsAndCleanup(t *testing.T) {
 						forceRemoved = append(forceRemoved, req.Args[2])
 						return CommandResult{ExitCode: 0}
 					}
+
 					if len(req.Args) > 0 && req.Args[0] == "run" {
 						workVerified = true
 					}
@@ -244,11 +151,86 @@ func TestCrossLanguageExecutionVerdictsAndCleanup(t *testing.T) {
 	}
 }
 
+func TestExecutorDoesNotAcceptSubmissionWithoutTestCases(t *testing.T) {
+	executor := NewExecutor(&fakeRunner{}, nil, DefaultRuntimeRegistry(), nil, DefaultSecurityPolicy())
+	outcome, err := executor.Execute(context.Background(), JudgeJob{
+		SubmissionID: 1,
+		Language:     "C++",
+		SourceCode:   "int main() { return 0; }",
+	})
+	if err != nil {
+		t.Fatalf("Execute returned unexpected error: %v", err)
+	}
+	if outcome.Verdict == VerdictAC {
+		t.Fatal("a submission without test cases must not be accepted")
+	}
+	if len(executor.runner.(*fakeRunner).calls) != 0 {
+		t.Fatal("an empty-test submission must not start a Docker container")
+	}
+}
+
+func TestOutputComparisonDoesNotAllowAlternativeOutputs(t *testing.T) {
+	runner := &fakeRunner{
+		handler: func(req CommandRequest) CommandResult {
+			if strings.Contains(strings.Join(req.Args, " "), "g++") {
+				return CommandResult{ExitCode: 0}
+			}
+			return CommandResult{ExitCode: 0, Stdout: "2\n1\n"}
+		},
+	}
+	cleanup, err := NewCleanupManager(runner, t.TempDir())
+	if err != nil {
+		t.Fatalf("NewCleanupManager failed: %v", err)
+	}
+	executor := NewExecutor(runner, nil, DefaultRuntimeRegistry(), cleanup, DefaultSecurityPolicy())
+	outcome, err := executor.Execute(context.Background(), JudgeJob{
+		SubmissionID: 1,
+		Language:     "C++",
+		SourceCode:   "int main() { return 0; }",
+		TestCases: []TestCaseInput{{
+			TestCaseID:     1,
+			ExpectedOutput: "1\n2\n",
+		}},
+	})
+	if err != nil {
+		t.Fatalf("Execute returned unexpected error: %v", err)
+	}
+	if outcome.Verdict != VerdictWA {
+		t.Fatalf("alternative output was accepted; verdict=%s want %s", outcome.Verdict, VerdictWA)
+	}
+}
+
+func TestHTTPResultReporterAuthenticatesCallback(t *testing.T) {
+	var authorized bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		authorized = r.Header.Get("Authorization") == "Bearer callback-secret-must-be-at-least-32-characters"
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	reporter := NewHTTPResultReporter(server.URL, "callback-secret-must-be-at-least-32-characters", server.Client())
+	if err := reporter.ReportJudgeResult(context.Background(), 42, model.JudgeSubmissionRequest{
+		Verdict:         VerdictAC,
+		PassedTestCases: 1,
+		TotalTestCases:  1,
+	}); err != nil {
+		t.Fatalf("ReportJudgeResult failed: %v", err)
+	}
+	if !authorized {
+		t.Fatal("judge callback must include the shared bearer token")
+	}
+
+	reporter = NewHTTPResultReporter(server.URL, "", server.Client())
+	if err := reporter.ReportJudgeResult(context.Background(), 42, model.JudgeSubmissionRequest{Verdict: VerdictAC}); err == nil {
+		t.Fatal("reporting without the callback token must fail")
+	}
+}
+
 type stubWorkerStore struct {
-	job         *model.QueuedSubmissionJob
-	requeuedID  int64
-	savedSubID  int64
-	savedTests  []model.SubmissionTestResultInput
+	job        *model.QueuedSubmissionJob
+	requeuedID int64
+	savedSubID int64
+	savedTests []model.SubmissionTestResultInput
 }
 
 func (s *stubWorkerStore) ClaimNextQueuedSubmission(_ context.Context) (*model.QueuedSubmissionJob, error) {
@@ -299,8 +281,8 @@ func TestWorkerProcessOneAndFallbackReporter(t *testing.T) {
 		job: &model.QueuedSubmissionJob{
 			SubmissionID:  77,
 			ProblemID:     1,
-			Language:      "Python",
-			SourceCode:    "print(42)",
+			Language:      "C++",
+			SourceCode:    "#include <iostream>\nint main(){ std::cout << 42; }\n",
 			TimeLimitMS:   1000,
 			MemoryLimitMB: 128,
 			TestCases: []model.SubmissionTestCase{
@@ -331,7 +313,7 @@ func TestWorkerProcessOneAndFallbackReporter(t *testing.T) {
 	}
 }
 
-func TestDockerIntegrationCrossLanguage(t *testing.T) {
+func TestDockerIntegrationCppOnly(t *testing.T) {
 	if os.Getenv("CODEARENA_RUN_DOCKER_TESTS") != "1" {
 		t.Skip("set CODEARENA_RUN_DOCKER_TESTS=1 with running Docker daemon and built judge images to execute live container tests")
 	}
@@ -358,14 +340,51 @@ func TestDockerIntegrationCrossLanguage(t *testing.T) {
 		name     string
 		language string
 		code     string
+		input    string
+		expected string
 		want     string
 	}{
-		{"C++ AC", "C++", `#include <iostream>
-int main(){ long long a,b; if(std::cin>>a>>b) std::cout<<(a+b)<<"\n"; return 0; }`, VerdictAC},
-		{"Python AC", "Python", "a, b = map(int, input().split())\nprint(a + b)\n", VerdictAC},
-		{"Java AC", "Java", `import java.util.*; public class Main { public static void main(String[] args){ Scanner sc=new Scanner(System.in); System.out.println(sc.nextLong()+sc.nextLong()); } }`, VerdictAC},
-		{"Python TLE", "Python", "while True: pass\n", VerdictTLE},
-		{"C++ CE", "C++", "invalid cpp code", VerdictCE},
+		{
+			name:     "C++ AC",
+			language: "C++",
+			code: `#include <iostream>
+int main(){ long long a,b; if(std::cin>>a>>b) std::cout<<(a+b)<<"\n"; return 0; }`,
+			input:    "17 25\n",
+			expected: "42\n",
+			want:     VerdictAC,
+		},
+		{
+			name:     "C++ Two Sum submitted solution",
+			language: "C++",
+			code: `#include <bits/stdc++.h>
+using namespace std;
+int main() {
+    int n, target;
+    cin >> n >> target;
+    vector<int> a(n);
+    for (int i = 0; i < n; i++) cin >> a[i];
+    for (int i = 0; i < n; i++) {
+        for (int j = i + 1; j < n; j++) {
+            if (a[i] + a[j] == target) {
+                cout << i << " " << j << '\n';
+                return 0;
+            }
+        }
+    }
+    return 0;
+}`,
+			input:    "4 9\n2 7 11 15\n",
+			expected: "0 1\n",
+			want:     VerdictAC,
+		},
+		{
+			name:     "C++ CE",
+			language: "C++",
+			code:     "invalid cpp code",
+			input:    "17 25\n",
+			expected: "42\n",
+			want:     VerdictCE,
+		},
 	}
 
 	for i, lc := range liveCases {
@@ -377,7 +396,7 @@ int main(){ long long a,b; if(std::cin>>a>>b) std::cout<<(a+b)<<"\n"; return 0; 
 				TimeLimitMS:   1000,
 				MemoryLimitMB: 256,
 				TestCases: []TestCaseInput{
-					{TestCaseID: 1, InputData: "17 25\n", ExpectedOutput: "42\n", DisplayOrder: 1},
+					{TestCaseID: 1, InputData: lc.input, ExpectedOutput: lc.expected, DisplayOrder: 1},
 				},
 			})
 			if err != nil {

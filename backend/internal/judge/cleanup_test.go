@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -23,8 +24,24 @@ func TestCleanupWorkspaceLifecycleAndTraversalGuard(t *testing.T) {
 	if !strings.HasPrefix(workDir, base) {
 		t.Fatalf("workspace %q is not under base %q", workDir, base)
 	}
-	if err := os.WriteFile(filepath.Join(workDir, "main.py"), []byte("print(1)"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(workDir, "main.cpp"), []byte("int main() { return 0; }"), 0o644); err != nil {
 		t.Fatalf("write temp file: %v", err)
+	}
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(workDir)
+		if err != nil {
+			t.Fatalf("stat workspace: %v", err)
+		}
+		if info.Mode().Perm()&0o222 == 0 {
+			t.Fatalf("workspace must be writable by the non-root judge user, mode=%v", info.Mode().Perm())
+		}
+		baseInfo, err := os.Stat(cm.BaseTempDir())
+		if err != nil {
+			t.Fatalf("stat workspace base: %v", err)
+		}
+		if baseInfo.Mode().Perm()&0o077 != 0 {
+			t.Fatalf("workspace base must not be accessible to other host users, mode=%v", baseInfo.Mode().Perm())
+		}
 	}
 
 	// Refuse deleting directories outside sandbox root.

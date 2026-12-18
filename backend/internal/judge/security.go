@@ -14,6 +14,9 @@ const (
 
 	// DefaultMaxSourceCodeBytes limits uploaded solution size to 256 KB.
 	DefaultMaxSourceCodeBytes = 256 * 1024
+
+	// MinimumJudgeCallbackTokenLength rejects weak or placeholder callback secrets.
+	MinimumJudgeCallbackTokenLength = 32
 )
 
 var validContainerNameRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)

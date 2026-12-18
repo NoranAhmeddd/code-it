@@ -28,8 +28,6 @@ build_one() {
     "${SCRIPT_DIR}"
 }
 
-for lang in cpp python java; do
-  build_one "$lang"
-done
+build_one cpp
 
-echo "All judge images built successfully."
+echo "C++ judge image built successfully."

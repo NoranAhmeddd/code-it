@@ -30,18 +30,20 @@ type ResultReporter interface {
 // HTTPResultReporter posts final verdicts to the API server (`POST /api/submissions/{id}/judge`)
 // so live WebSocket standings broadcasts are triggered immediately.
 type HTTPResultReporter struct {
-	baseURL string
-	client  *http.Client
+	baseURL       string
+	callbackToken string
+	client        *http.Client
 }
 
 // NewHTTPResultReporter creates a ResultReporter targeting the API server base URL.
-func NewHTTPResultReporter(baseURL string, client *http.Client) *HTTPResultReporter {
+func NewHTTPResultReporter(baseURL, callbackToken string, client *http.Client) *HTTPResultReporter {
 	if client == nil {
 		client = &http.Client{Timeout: 15 * time.Second}
 	}
 	return &HTTPResultReporter{
-		baseURL: strings.TrimRight(strings.TrimSpace(baseURL), "/"),
-		client:  client,
+		baseURL:       strings.TrimRight(strings.TrimSpace(baseURL), "/"),
+		callbackToken: strings.TrimSpace(callbackToken),
+		client:        client,
 	}
 }
 
@@ -59,6 +61,10 @@ func (r *HTTPResultReporter) ReportJudgeResult(ctx context.Context, submissionID
 		return err
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
+	if len(r.callbackToken) < MinimumJudgeCallbackTokenLength {
+		return fmt.Errorf("judge callback token must be at least %d characters", MinimumJudgeCallbackTokenLength)
+	}
+	httpReq.Header.Set("Authorization", "Bearer "+r.callbackToken)
 
 	resp, err := r.client.Do(httpReq)
 	if err != nil {
@@ -97,10 +103,10 @@ func (r *FallbackResultReporter) ReportJudgeResult(ctx context.Context, submissi
 
 // WorkerConfig tunes polling, concurrency, and periodic orphan cleanup.
 type WorkerConfig struct {
-	Concurrency          int
-	PollInterval         time.Duration
-	OrphanSweepInterval  time.Duration
-	OrphanMaxAge         time.Duration
+	Concurrency         int
+	PollInterval        time.Duration
+	OrphanSweepInterval time.Duration
+	OrphanMaxAge        time.Duration
 }
 
 // DefaultWorkerConfig returns sensible defaults for local and VM worker deployments.
@@ -250,6 +256,10 @@ func (w *Worker) ProcessOne(ctx context.Context) (bool, error) {
 		_ = w.store.RequeueSubmission(requeueCtx, job.SubmissionID)
 		cancel()
 		return true, fmt.Errorf("execute submission %d: %w", job.SubmissionID, execErr)
+	}
+	if outcome.CompileError != "" {
+		log.Printf("Judge worker: compilation failed for submission %d: %s",
+			job.SubmissionID, truncateString(outcome.CompileError, 4096))
 	}
 
 	if len(outcome.Results) > 0 {

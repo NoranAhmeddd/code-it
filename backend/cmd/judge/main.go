@@ -95,12 +95,14 @@ func main() {
 
 	directReporter := &serviceReporter{svc: standingsSvc}
 	var reporter judge.ResultReporter = directReporter
-	if apiBase := strings.TrimSpace(os.Getenv("JUDGE_API_BASE_URL")); apiBase != "" {
+	if apiBase, callbackToken := strings.TrimSpace(os.Getenv("JUDGE_API_BASE_URL")), strings.TrimSpace(os.Getenv("JUDGE_CALLBACK_TOKEN")); apiBase != "" && len(callbackToken) >= judge.MinimumJudgeCallbackTokenLength {
 		reporter = &judge.FallbackResultReporter{
-			Primary:   judge.NewHTTPResultReporter(apiBase, nil),
+			Primary:   judge.NewHTTPResultReporter(apiBase, callbackToken, nil),
 			Secondary: directReporter,
 		}
 		log.Printf("Judge worker configured with API callback %s (with direct DB fallback)", apiBase)
+	} else if strings.TrimSpace(os.Getenv("JUDGE_API_BASE_URL")) != "" {
+		log.Printf("JUDGE_API_BASE_URL is set but JUDGE_CALLBACK_TOKEN is missing or shorter than %d characters; using direct DB result reporting", judge.MinimumJudgeCallbackTokenLength)
 	}
 
 	workerCfg := judge.DefaultWorkerConfig()

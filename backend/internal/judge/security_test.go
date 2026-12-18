@@ -16,10 +16,10 @@ func TestSecurityHardeningFlagsInDockerRunArgs(t *testing.T) {
 		args, err := policy.BuildDockerRunArgs(
 			"codearena-judge-55-t1-ab12",
 			workDir,
-			"codearena-judge-python:1.0.0",
+			"codearena-judge-cpp:1.0.0",
 			256,
 			false,
-			[]string{"python3", "-I", "-B", "/work/main.py"},
+			[]string{"/work/main"},
 		)
 		if err != nil {
 			t.Fatalf("BuildDockerRunArgs failed: %v", err)
@@ -144,8 +144,8 @@ func TestSecurityLiveContainerRegression(t *testing.T) {
 
 	dockerDir := filepath.Join("..", "..", "docker", "judge")
 	mgr := NewImageManager(runner, DefaultImageManifest(), dockerDir)
-	if err := mgr.VerifyImage(context.Background(), "python"); err != nil {
-		t.Skipf("Python judge image not built: %v", err)
+	if err := mgr.VerifyImage(context.Background(), "cpp"); err != nil {
+		t.Skipf("C++ judge image not built: %v", err)
 	}
 
 	cm, _ := NewCleanupManager(runner, "")
@@ -157,19 +157,19 @@ func TestSecurityLiveContainerRegression(t *testing.T) {
 	}{
 		{
 			name: "outbound network blocked",
-			code: "import socket\ns = socket.create_connection(('1.1.1.1', 80), timeout=1)\nprint('ESCAPED')\n",
+			code: "#include <arpa/inet.h>\n#include <sys/socket.h>\n#include <unistd.h>\n#include <cstdio>\nint main(){ int fd=socket(AF_INET,SOCK_STREAM,0); sockaddr_in a{}; a.sin_family=AF_INET; a.sin_port=htons(80); inet_pton(AF_INET,\"1.1.1.1\",&a.sin_addr); if(fd>=0 && connect(fd,(sockaddr*)&a,sizeof(a))==0) puts(\"ESCAPED\"); return 0; }\n",
 		},
 		{
 			name: "readonly root filesystem write blocked",
-			code: "open('/etc/pwned', 'w').write('x')\nprint('ESCAPED')\n",
+			code: "#include <fstream>\n#include <iostream>\nint main(){ std::ofstream f(\"/etc/pwned\"); if(f) std::cout << \"ESCAPED\"; }\n",
 		},
 		{
 			name: "readonly /work mount write blocked during execution",
-			code: "open('/work/pwned.txt', 'w').write('x')\nprint('ESCAPED')\n",
+			code: "#include <fstream>\n#include <iostream>\nint main(){ std::ofstream f(\"/work/pwned.txt\"); if(f) std::cout << \"ESCAPED\"; }\n",
 		},
 		{
 			name: "fork bomb blocked by pids-limit",
-			code: "import os\nwhile True:\n    os.fork()\n",
+			code: "#include <unistd.h>\nint main(){ while(fork() >= 0) {} }\n",
 		},
 	}
 
@@ -177,7 +177,7 @@ func TestSecurityLiveContainerRegression(t *testing.T) {
 		t.Run(rc.name, func(t *testing.T) {
 			out, err := exec.Execute(context.Background(), JudgeJob{
 				SubmissionID:  int64(9500 + i),
-				Language:      "Python",
+				Language:      "C++",
 				SourceCode:    rc.code,
 				TimeLimitMS:   1500,
 				MemoryLimitMB: 128,

@@ -8,20 +8,6 @@
       "version": "1.0.0",
       "base_image": "debian:bookworm-slim",
       "dockerfile": "cpp/Dockerfile"
-    },
-    "python": {
-      "language": "Python",
-      "repository": "codearena-judge-python",
-      "version": "1.0.0",
-      "base_image": "python:3.11-slim-bookworm",
-      "dockerfile": "python/Dockerfile"
-    },
-    "java": {
-      "language": "Java",
-      "repository": "codearena-judge-java",
-      "version": "1.0.0",
-      "base_image": "eclipse-temurin:17-jdk-jammy",
-      "dockerfile": "java/Dockerfile"
     }
   }
 }

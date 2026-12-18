@@ -97,6 +97,9 @@ func (e *Executor) Execute(ctx context.Context, job JudgeJob) (JudgeOutcome, err
 			CompileError:   err.Error(),
 		}, nil
 	}
+	if totalTests == 0 {
+		return JudgeOutcome{Verdict: VerdictRE}, nil
+	}
 
 	rt, err := e.registry.Resolve(job.Language)
 	if err != nil {
@@ -144,14 +147,6 @@ func (e *Executor) Execute(ctx context.Context, job JudgeJob) (JudgeOutcome, err
 				CompileError:   compileErr,
 			}, nil
 		}
-	}
-
-	if totalTests == 0 {
-		return JudgeOutcome{
-			Verdict:        VerdictAC,
-			PassedTestCases: 0,
-			TotalTestCases: 0,
-		}, nil
 	}
 
 	outcome := JudgeOutcome{

@@ -63,22 +63,6 @@ func DefaultImageManifest() ImageManifest {
 				Dockerfile: "cpp/Dockerfile",
 				Override:   os.Getenv("JUDGE_CPP_IMAGE"),
 			},
-			"python": {
-				Language:   "Python",
-				Repository: "codearena-judge-python",
-				Version:    applyTag(DefaultImageVersion),
-				BaseImage:  "python:3.11-slim-bookworm",
-				Dockerfile: "python/Dockerfile",
-				Override:   os.Getenv("JUDGE_PYTHON_IMAGE"),
-			},
-			"java": {
-				Language:   "Java",
-				Repository: "codearena-judge-java",
-				Version:    applyTag(DefaultImageVersion),
-				BaseImage:  "eclipse-temurin:17-jdk-jammy",
-				Dockerfile: "java/Dockerfile",
-				Override:   os.Getenv("JUDGE_JAVA_IMAGE"),
-			},
 		},
 	}
 }
@@ -132,7 +116,7 @@ func NewImageManager(runner CommandRunner, manifest ImageManifest, contextDir st
 	}
 }
 
-// Spec returns the ImageSpec for a normalized language key ("cpp", "python", "java").
+// Spec returns the ImageSpec for a normalized language key ("cpp").
 func (m *ImageManager) Spec(key string) (ImageSpec, bool) {
 	spec, ok := m.manifest.Images[strings.ToLower(strings.TrimSpace(key))]
 	return spec, ok
@@ -169,7 +153,7 @@ func (m *ImageManager) BuildImage(ctx context.Context, key string) error {
 
 // BuildAll builds every image defined in the manifest.
 func (m *ImageManager) BuildAll(ctx context.Context) error {
-	for _, key := range []string{"cpp", "python", "java"} {
+	for _, key := range []string{"cpp"} {
 		if _, ok := m.manifest.Images[key]; !ok {
 			continue
 		}
@@ -237,7 +221,7 @@ func (m *ImageManager) EnsureImage(ctx context.Context, key string, autoBuild bo
 
 // VerifyAll verifies every configured runtime image.
 func (m *ImageManager) VerifyAll(ctx context.Context) error {
-	for _, key := range []string{"cpp", "python", "java"} {
+	for _, key := range []string{"cpp"} {
 		if _, ok := m.manifest.Images[key]; !ok {
 			continue
 		}

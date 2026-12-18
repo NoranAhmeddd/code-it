@@ -3,6 +3,7 @@ package router
 import (
 	"database/sql"
 	"net/http"
+	"os"
 
 	"github.com/NoranAhmeddd/code-it/backend/internal/config"
 	"github.com/NoranAhmeddd/code-it/backend/internal/handler"
@@ -33,7 +34,11 @@ func New(cfg *config.Config, db *sql.DB) http.Handler {
 	standingsHub := ws.NewStandingsHub()
 	standingsService := service.NewContestStandingsService(contestRepo, submissionRepo, standingsHub)
 	contestHandler := handler.NewContestHandler(contestRepo, standingsService, standingsHub, corsOrigin)
-	submissionHandler := handler.NewSubmissionHandler(submissionRepo, standingsService)
+	submissionHandler := handler.NewSubmissionHandlerWithCallbackToken(
+		submissionRepo,
+		standingsService,
+		os.Getenv("JUDGE_CALLBACK_TOKEN"),
+	)
 
 	// Health & readiness checks
 	mux.HandleFunc("GET /api/health", healthHandler.Liveness)
