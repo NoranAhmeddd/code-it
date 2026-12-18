@@ -19,8 +19,8 @@ var (
 	ErrQueueFull     = errors.New("judge queue is full")
 )
 
-// JudgeJob represents the payload dispatched to the code execution judge system.
-type JudgeJob struct {
+// DispatchJob represents the payload dispatched to the code execution judge system.
+type DispatchJob struct {
 	SubmissionID int64  `json:"submission_id"`
 	ProblemID    int64  `json:"problem_id"`
 	ProblemCode  string `json:"problem_code"`
@@ -83,7 +83,7 @@ func (d *HTTPDispatcher) Enqueue(ctx context.Context, sub *model.Submission) err
 
 // QueueDispatcher enqueues submission jobs into an in-memory buffered channel for local/async workers.
 type QueueDispatcher struct {
-	jobs chan JudgeJob
+	jobs chan DispatchJob
 }
 
 // NewQueueDispatcher creates a QueueDispatcher with the given buffer capacity.
@@ -92,7 +92,7 @@ func NewQueueDispatcher(capacity int) *QueueDispatcher {
 		capacity = 256
 	}
 	return &QueueDispatcher{
-		jobs: make(chan JudgeJob, capacity),
+		jobs: make(chan DispatchJob, capacity),
 	}
 }
 
@@ -112,7 +112,7 @@ func (d *QueueDispatcher) Enqueue(ctx context.Context, sub *model.Submission) er
 }
 
 // Jobs returns the read-only channel of queued judge jobs.
-func (d *QueueDispatcher) Jobs() <-chan JudgeJob {
+func (d *QueueDispatcher) Jobs() <-chan DispatchJob {
 	return d.jobs
 }
 
@@ -124,8 +124,8 @@ func NewDispatcherFromEnv() Dispatcher {
 	return NewQueueDispatcher(256)
 }
 
-func toJudgeJob(sub *model.Submission) JudgeJob {
-	return JudgeJob{
+func toJudgeJob(sub *model.Submission) DispatchJob {
+	return DispatchJob{
 		SubmissionID: sub.SubmissionID,
 		ProblemID:    sub.ProblemID,
 		ProblemCode:  sub.ProblemCode,

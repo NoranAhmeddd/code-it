@@ -165,7 +165,12 @@ func (r *SubmissionRepository) CreateSubmission(ctx context.Context, req model.C
 	}
 
 	var totalTests int
-	_ = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM dbo.test_cases WHERE problem_id = @p1`, problemID).Scan(&totalTests)
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM dbo.test_cases WHERE problem_id = @p1`, problemID).Scan(&totalTests); err != nil {
+		return nil, fmt.Errorf("count problem test cases: %w", err)
+	}
+	if totalTests == 0 {
+		return nil, ErrNoTestCases
+	}
 
 	var subID int64
 	err = tx.QueryRowContext(ctx, `

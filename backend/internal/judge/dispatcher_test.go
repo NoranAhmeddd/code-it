@@ -38,7 +38,7 @@ func TestQueueDispatcher(t *testing.T) {
 }
 
 func TestHTTPDispatcher(t *testing.T) {
-	var received JudgeJob
+	var received DispatchJob
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			t.Fatalf("expected POST, got %s", r.Method)

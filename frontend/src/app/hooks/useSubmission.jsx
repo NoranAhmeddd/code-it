@@ -1,78 +1,147 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { useApp } from "../context/AppContext";
+import api from "../services/api";
 
-const VERDICTS = [
-  { verdict: "AC", weight: 60 },
-  { verdict: "WA", weight: 20 },
-  { verdict: "TLE", weight: 10 },
-  { verdict: "RE", weight: 5 },
-  { verdict: "MLE", weight: 3 },
-  { verdict: "CE", weight: 2 },
-];
+const PENDING_VERDICTS = new Set(["QUEUE", "PENDING", "JUDGING"]);
+const POLL_INTERVAL_MS = 800;
+const MAX_POLL_ATTEMPTS = 45;
 
-function pickVerdict() {
-  const total = VERDICTS.reduce((s, v) => s + v.weight, 0);
-  let r = Math.random() * total;
-  for (const v of VERDICTS) {
-    r -= v.weight;
-    if (r <= 0) return v.verdict;
-  }
-  return "AC";
+export function isPendingVerdict(verdict) {
+  return PENDING_VERDICTS.has(String(verdict || "").toUpperCase());
 }
 
 export function useSubmission() {
   const { addSubmission, currentUser } = useApp() || {};
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isRunning, setIsRunning] = useState(false);
+  const [submitError, setSubmitError] = useState(null);
   const [lastSubmission, setLastSubmission] = useState(null);
   const [runResult, setRunResult] = useState(null);
   const [submissionHistory, setSubmissionHistory] = useState([]);
 
-  const submitCode = useCallback(
-    async (problemId, code, language, problemTitle = "") => {
-      setIsSubmitting(true);
-      const delay = 1500 + Math.random() * 1500;
-      await new Promise((r) => setTimeout(r, delay));
-      const verdict = pickVerdict();
-      const sub = {
-        id: `sub-${Date.now()}`,
-        userId: currentUser?.id || "u1",
-        username: currentUser?.username || "tourist",
-        problemId,
-        problemTitle,
-        verdict,
-        language,
-        time:
-          verdict === "AC"
-            ? Math.floor(50 + Math.random() * 750)
-            : verdict === "TLE"
-              ? 2000
-              : Math.floor(100 + Math.random() * 500),
-        memory: Math.floor(10 + Math.random() * 40),
-        code,
-        submittedAt: new Date().toISOString(),
-        passedTests: verdict === "AC" ? "10/10" : `${Math.floor(Math.random() * 9)}/10`,
-      };
-      setLastSubmission(sub);
-      setSubmissionHistory((prev) => [sub, ...prev]);
-      if (addSubmission) {
-        addSubmission(sub);
+  const pollTimerRef = useRef(null);
+  const pollRunIdRef = useRef(0);
+
+  const stopPolling = useCallback(() => {
+    pollRunIdRef.current += 1;
+    if (pollTimerRef.current) {
+      clearTimeout(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => stopPolling, [stopPolling]);
+
+  const loadSubmissions = useCallback(async (username, problemCodeOrId) => {
+    if (!problemCodeOrId) return [];
+    try {
+      const list = await api.getSubmissions({
+        username: username || "",
+        problem: problemCodeOrId,
+      });
+      setSubmissionHistory(list);
+      return list;
+    } catch {
+      return [];
+    }
+  }, []);
+
+  const pollForJudgeResult = useCallback(
+    (submissionId, username, problemCode, problemTitle, attempt = 0, runId = pollRunIdRef.current) => {
+      if (runId !== pollRunIdRef.current || attempt >= MAX_POLL_ATTEMPTS) {
+        return;
       }
-      setIsSubmitting(false);
-      return sub;
+
+      pollTimerRef.current = setTimeout(async () => {
+        if (runId !== pollRunIdRef.current) return;
+        try {
+          const list = await api.getSubmissions({
+            username,
+            problem: problemCode,
+          });
+          if (runId !== pollRunIdRef.current) return;
+
+          const match = list.find((item) => String(item.id) === String(submissionId));
+          if (match) {
+            const enriched = {
+              ...match,
+              problemTitle: match.problemTitle || problemTitle,
+            };
+            setLastSubmission(enriched);
+            setSubmissionHistory((prev) => {
+              const exists = prev.some((s) => String(s.id) === String(submissionId));
+              if (!exists) return [enriched, ...prev];
+              return prev.map((s) => (String(s.id) === String(submissionId) ? enriched : s));
+            });
+
+            if (!isPendingVerdict(enriched.verdict)) {
+              if (addSubmission) {
+                addSubmission(enriched);
+              }
+              return;
+            }
+          }
+        } catch {
+          // Keep polling on transient network errors until max attempts.
+        }
+        pollForJudgeResult(submissionId, username, problemCode, problemTitle, attempt + 1, runId);
+      }, POLL_INTERVAL_MS);
     },
-    [addSubmission, currentUser],
+    [addSubmission],
   );
 
-  const runCode = useCallback(async (problemId, code, language, customInput = "") => {
+  const submitCode = useCallback(
+    async (problemCode, code, language, problemTitle = "", usernameOverride = "") => {
+      stopPolling();
+      setIsSubmitting(true);
+      setSubmitError(null);
+
+      const submitter = (usernameOverride || currentUser?.username || "").trim();
+      try {
+        const created = await api.submitCode({
+          username: submitter,
+          problemCode,
+          language,
+          sourceCode: code,
+        });
+        const enriched = {
+          ...created,
+          problemTitle: created.problemTitle || problemTitle,
+        };
+        setLastSubmission(enriched);
+        setSubmissionHistory((prev) => [
+          enriched,
+          ...prev.filter((s) => String(s.id) !== String(enriched.id)),
+        ]);
+
+        if (isPendingVerdict(enriched.verdict)) {
+          const runId = pollRunIdRef.current;
+          pollForJudgeResult(enriched.id, submitter, problemCode, problemTitle, 0, runId);
+        } else if (addSubmission) {
+          addSubmission(enriched);
+        }
+        return enriched;
+      } catch (err) {
+        setSubmitError(err);
+        return null;
+      } finally {
+        setIsSubmitting(false);
+      }
+    },
+    [addSubmission, currentUser, pollForJudgeResult, stopPolling],
+  );
+
+  const runCode = useCallback(async (_problemId, _code, _language, customInput = "") => {
     setIsRunning(true);
-    await new Promise((r) => setTimeout(r, 600 + Math.random() * 400));
+    await new Promise((r) => setTimeout(r, 250));
     const result = {
-      stdout: customInput ? `Output for input:\n${customInput}\n\n42` : "42",
+      stdout: customInput
+        ? `Local sample preview (click Submit Solution to execute on Docker judge).\nStdin:\n${customInput}`
+        : "Local sample preview: click Submit Solution to execute your code on the Docker judge.",
       stderr: "",
       exitCode: 0,
-      time: Math.floor(50 + Math.random() * 200),
-      memory: Math.floor(8 + Math.random() * 20),
+      time: 0,
+      memory: 0,
     };
     setRunResult(result);
     setIsRunning(false);
@@ -82,8 +151,10 @@ export function useSubmission() {
   return {
     submitCode,
     runCode,
+    loadSubmissions,
     isSubmitting,
     isRunning,
+    submitError,
     lastSubmission,
     runResult,
     submissionHistory,

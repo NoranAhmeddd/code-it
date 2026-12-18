@@ -1,15 +1,21 @@
 import mockData from "../data/mockData.js";
 
-const { problems, contests, contestStandings, courses, lessons, assignments, submissions, users } =
-  mockData;
+const { contests, contestStandings, courses, lessons, assignments, users } = mockData;
 
 const delay = (ms = 150) => new Promise((res) => setTimeout(res, ms));
 
 const API_BASE_URL = (import.meta?.env?.VITE_API_BASE_URL || "").replace(/\/$/, "");
 
-async function requestJSON(path, { signal } = {}) {
+async function requestJSON(path, { signal, method = "GET", body, headers } = {}) {
+  const reqHeaders = {
+    Accept: "application/json",
+    ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+    ...headers,
+  };
   const response = await fetch(`${API_BASE_URL}${path}`, {
-    headers: { Accept: "application/json" },
+    method,
+    headers: reqHeaders,
+    body,
     signal,
   });
 
@@ -104,6 +110,32 @@ export function mapBackendLeaderboardUser(u) {
     globalRank: u.global_rank ?? 0,
     problemsSolved: u.problems_solved ?? 0,
     contestsParticipated: u.contests_participated ?? 0,
+  };
+}
+
+export function mapBackendSubmission(s) {
+  if (!s) return null;
+  const memoryMb =
+    s.memory_used_kb != null ? Number((s.memory_used_kb / 1024).toFixed(1)) : s.memory;
+  const totalTests = s.total_test_cases ?? 0;
+  const passedCount = s.passed_test_cases ?? 0;
+
+  return {
+    id: s.submission_id != null ? String(s.submission_id) : s.id,
+    submissionId: s.submission_id,
+    userId: s.user_id ?? s.userId,
+    username: s.username || "",
+    problemId: s.problem_code || (s.problem_id != null ? String(s.problem_id) : s.problemId),
+    problemTitle: s.problem_title ?? s.problemTitle ?? "",
+    contestCode: s.contest_code ?? s.contestCode ?? null,
+    language: s.language || "",
+    code: s.source_code ?? s.code ?? "",
+    verdict: s.verdict || "QUEUE",
+    time: s.execution_time_ms ?? s.time ?? undefined,
+    memory: memoryMb ?? undefined,
+    passedTests: s.passedTests || (totalTests > 0 ? `${passedCount}/${totalTests}` : undefined),
+    submittedAt: s.submitted_at ?? s.submittedAt ?? "",
+    judgedAt: s.judged_at ?? s.judgedAt ?? null,
   };
 }
 
@@ -405,22 +437,38 @@ export const api = {
     }
   },
 
-  async getSubmissions(userId) {
-    await delay(150);
-    return submissions.filter((s) => !userId || s.userId === userId);
+  async getSubmissions(filtersOrUserId, options = {}) {
+    const params = new URLSearchParams();
+    if (typeof filtersOrUserId === "string" && filtersOrUserId) {
+      params.set("username", filtersOrUserId);
+    } else if (filtersOrUserId && typeof filtersOrUserId === "object") {
+      if (filtersOrUserId.username) params.set("username", filtersOrUserId.username);
+      if (filtersOrUserId.problem) params.set("problem", filtersOrUserId.problem);
+      if (filtersOrUserId.contest) params.set("contest", filtersOrUserId.contest);
+    }
+    const qs = params.toString();
+    const data = await requestJSON(`/api/submissions${qs ? `?${qs}` : ""}`, options);
+    const items = Array.isArray(data?.items) ? data.items : Array.isArray(data) ? data : [];
+    return items.map(mapBackendSubmission);
   },
 
-  async submitCode(data) {
-    await delay(600);
-    return {
-      id: `sub-${Date.now()}`,
-      verdict: "AC",
-      time: 85,
-      memory: 14.5,
-      passedTests: "10/10",
-      submittedAt: new Date().toISOString(),
-      ...data,
+  async submitCode(data, options = {}) {
+    const payload = {
+      username: data.username,
+      problem_code: data.problemCode || data.problem_code,
+      language: data.language,
+      source_code: data.sourceCode || data.source_code,
     };
+    const contestCode = data.contestCode || data.contest_code;
+    if (contestCode) {
+      payload.contest_code = contestCode;
+    }
+    const created = await requestJSON("/api/submissions", {
+      ...options,
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    return mapBackendSubmission(created);
   },
 
   async enrollCourse(courseId) {
