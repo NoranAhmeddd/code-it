@@ -41,10 +41,12 @@ export default function ContestsPage() {
           setActiveStandingsByContest({});
         }
       } catch (err) {
-        if (err.name === "AbortError") return;
+        if (err.name === "AbortError" || signal?.aborted) return;
         setError(err.message || "Failed to load contests.");
       } finally {
-        setLoading(false);
+        if (!signal?.aborted) {
+          setLoading(false);
+        }
       }
     },
     [currentUser?.username],

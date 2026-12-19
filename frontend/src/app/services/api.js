@@ -40,7 +40,12 @@ export function clearAuthToken() {
   localStorage.removeItem("token");
 }
 
-async function requestJSON(path, { method = "GET", body, headers = {}, token, signal } = {}) {
+const RETRYABLE_STATUSES = new Set([502, 503, 504]);
+
+async function requestJSON(
+  path,
+  { method = "GET", body, headers = {}, token, signal, retries } = {},
+) {
   const authToken = token ?? getAuthToken();
   const requestHeaders = {
     Accept: "application/json",
@@ -53,30 +58,63 @@ async function requestJSON(path, { method = "GET", body, headers = {}, token, si
     requestHeaders.Authorization = `Bearer ${authToken}`;
   }
 
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    method,
-    headers: requestHeaders,
-    body: body !== undefined ? (typeof body === "string" ? body : JSON.stringify(body)) : undefined,
-    signal,
-  });
+  const maxRetries =
+    typeof retries === "number" ? retries : String(method).toUpperCase() === "GET" ? 2 : 0;
 
-  let payload = null;
-  try {
-    payload = await response.json();
-  } catch {
-    payload = null;
+  let lastError = null;
+  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    if (signal?.aborted) {
+      const abortErr = new Error("Aborted");
+      abortErr.name = "AbortError";
+      throw abortErr;
+    }
+
+    try {
+      const response = await fetch(`${API_BASE_URL}${path}`, {
+        method,
+        headers: requestHeaders,
+        body:
+          body !== undefined ? (typeof body === "string" ? body : JSON.stringify(body)) : undefined,
+        signal,
+      });
+
+      let payload = null;
+      try {
+        payload = await response.json();
+      } catch {
+        payload = null;
+      }
+
+      if (!response.ok) {
+        const err = new Error(
+          payload?.error?.message || `Request failed with status ${response.status}`,
+        );
+        err.status = response.status;
+        err.code = payload?.error?.code;
+        if (attempt < maxRetries && RETRYABLE_STATUSES.has(response.status)) {
+          lastError = err;
+          await new Promise((res) => setTimeout(res, 300 * (attempt + 1)));
+          continue;
+        }
+        throw err;
+      }
+
+      return payload;
+    } catch (err) {
+      if (err?.name === "AbortError" || signal?.aborted) {
+        throw err;
+      }
+      const isNetworkError = err instanceof TypeError || err?.status == null;
+      if (attempt < maxRetries && isNetworkError) {
+        lastError = err;
+        await new Promise((res) => setTimeout(res, 300 * (attempt + 1)));
+        continue;
+      }
+      throw err;
+    }
   }
 
-  if (!response.ok) {
-    const err = new Error(
-      payload?.error?.message || `Request failed with status ${response.status}`,
-    );
-    err.status = response.status;
-    err.code = payload?.error?.code;
-    throw err;
-  }
-
-  return payload;
+  throw lastError || new Error("Request failed");
 }
 
 function formatTimeLimit(ms) {
@@ -231,8 +269,72 @@ export function mapBackendAuthUser(u) {
     role: u.role || "User",
     isActive: u.is_active ?? true,
     isEmailVerified: u.is_email_verified ?? false,
-    rating: u.rating ?? 1500,
-    maxRating: u.max_rating ?? 1500,
+    rating: u.rating ?? 0,
+    maxRating: u.max_rating ?? 0,
+  };
+}
+
+export function mapBackendBlogComment(c) {
+  return {
+    id: String(c.comment_id),
+    commentId: c.comment_id,
+    blogId: c.blog_id,
+    userId: c.user_id,
+    author: c.author || "",
+    authorRating: c.author_rating ?? 0,
+    authorAvatar: c.author_avatar || null,
+    text: c.content || "",
+    content: c.content || "",
+    upvotes: c.upvotes_count ?? 0,
+    likedByMe: Boolean(c.liked_by_me),
+    date: c.created_at || "",
+    createdAt: c.created_at || "",
+  };
+}
+
+export function mapBackendBlog(b) {
+  return {
+    id: String(b.blog_id),
+    blogId: b.blog_id,
+    authorId: b.author_id,
+    author: b.author || "",
+    authorRating: b.author_rating ?? 0,
+    authorAvatar: b.author_avatar || null,
+    contestId: b.contest_id ?? null,
+    title: b.title || "",
+    category: b.category || "Community",
+    summary: b.summary || "",
+    content: b.content || "",
+    status: b.status || "pending",
+    date: b.published_at || b.created_at || "",
+    publishedAt: b.published_at || null,
+    createdAt: b.created_at || "",
+    updatedAt: b.updated_at || "",
+    tags: Array.isArray(b.tags) ? b.tags : [],
+    likesCount: b.likes_count ?? 0,
+    likedByMe: Boolean(b.liked_by_me),
+    commentsCount: b.comments_count ?? 0,
+    comments: Array.isArray(b.comments) ? b.comments.map(mapBackendBlogComment) : [],
+  };
+}
+
+export function mapBackendEditorial(ed) {
+  if (!ed) return null;
+  return {
+    editorialId: ed.editorial_id,
+    problemId: ed.problem_id,
+    problemCode: ed.problem_code || "",
+    problemTitle: ed.problem_title || "",
+    authorId: ed.author_id,
+    author: ed.author || "",
+    authorRating: ed.author_rating ?? 0,
+    title: ed.title || "",
+    content: ed.content || "",
+    timeComplexity: ed.time_complexity || "",
+    spaceComplexity: ed.space_complexity || "",
+    isPublished: ed.is_published ?? true,
+    createdAt: ed.created_at || "",
+    updatedAt: ed.updated_at || "",
   };
 }
 
@@ -259,6 +361,87 @@ export function mapBackendSubmission(s) {
     passedTests: s.passedTests || (totalTests > 0 ? `${passedCount}/${totalTests}` : undefined),
     submittedAt: s.submitted_at ?? s.submittedAt ?? "",
     judgedAt: s.judged_at ?? s.judgedAt ?? null,
+  };
+}
+
+function mapBackendProfile(data) {
+  const user = data?.user;
+  if (!user) return null;
+
+  return {
+    user: {
+      id: String(user.user_id),
+      userId: user.user_id,
+      username: user.username,
+      displayName: user.display_name || user.username,
+      email: user.email,
+      role: user.role || "User",
+      avatar: user.avatar_url,
+      country: user.country_code || "",
+      university: user.university || "",
+      bio: user.bio || "",
+      rating: user.rating ?? 0,
+      maxRating: user.max_rating ?? 0,
+      rank: user.rank_title || (user.rating ? "" : "Unrated"),
+      globalRank: user.global_rank ?? 0,
+      problemsSolved: user.problems_solved ?? 0,
+      contestsParticipated: user.contests_participated ?? 0,
+      joinedDate: user.joined_date,
+      lastLogin: user.last_login,
+      isActive: user.is_active,
+      contribution: user.contribution_score ?? 0,
+      friends: user.friends || [],
+      followers: user.followers || [],
+      hideFriendsAdded: Boolean(user.hide_friends_added),
+      hideWhoAddedMe: Boolean(user.hide_who_added_me),
+    },
+    ratingHistory: (data.rating_history || []).map((item) => ({
+      contestId: item.contest_id,
+      contestCode: item.contest_code,
+      contestName: item.contest_name,
+      date: item.date,
+      oldRating: item.old_rating,
+      newRating: item.new_rating,
+      rank: item.rank,
+      change: item.change,
+    })),
+    dailyActivity: (data.daily_activity || []).map((item) => ({
+      date: item.date,
+      count: item.count,
+      acceptedCount: item.accepted_count,
+      problemsSolved: item.problems_solved,
+    })),
+    solvedRatingDistribution: (data.solved_rating_distribution || []).map((item) => ({
+      rating: item.rating,
+      count: item.count,
+    })),
+    pastContests: (data.past_contests || []).map((item) => ({
+      id: item.contest_id,
+      code: item.contest_code,
+      name: item.contest_name,
+      type: item.contest_type,
+      startTime: item.start_time,
+      rank: item.rank ?? null,
+      solvedCount: item.solved_count,
+      totalProblems: item.total_problems,
+      oldRating: item.old_rating ?? null,
+      newRating: item.new_rating ?? null,
+      ratingChange: item.rating_change ?? null,
+    })),
+    favorites: data.favorites || [],
+    submissions: (data.submissions || []).map((item) => ({
+      id: item.submission_id,
+      userId: String(item.user_id),
+      username: item.username,
+      problemId: item.problem_code || String(item.problem_id),
+      problemTitle: item.problem_title,
+      language: item.language,
+      verdict: item.verdict,
+      time: item.execution_time_ms,
+      memory: item.memory_used_kb,
+      submittedAt: item.submitted_at,
+      sourceCode: item.source_code,
+    })),
   };
 }
 
@@ -477,84 +660,60 @@ export const api = {
   },
 
   async getProfile(username, options = {}) {
-    const data = await requestJSON(`/api/users/${encodeURIComponent(username)}`, options);
+    const endpoint = username
+      ? `/api/users/${encodeURIComponent(username)}`
+      : "/api/profile";
+    const data = await requestJSON(endpoint, options);
+    return mapBackendProfile(data);
+  },
 
-    const user = data?.user;
-    if (!user) return null;
+  async updateProfile(usernameOrData, maybeData, options = {}) {
+    const hasUsername = typeof usernameOrData === "string";
+    const username = hasUsername ? usernameOrData : "";
+    const payloadInput = hasUsername ? maybeData || {} : usernameOrData || {};
+    const reqOptions = hasUsername ? options : maybeData || {};
 
-    return {
-      user: {
-        id: String(user.user_id),
-        username: user.username,
-        displayName: user.display_name || user.username,
-        email: user.email,
-        avatar: user.avatar_url,
-        country: user.country_code || "",
-        university: user.university || "",
-        bio: user.bio || "",
-        rating: user.rating,
-        maxRating: user.max_rating,
-        rank: user.rank_title || "",
-        globalRank: user.global_rank,
-        problemsSolved: user.problems_solved,
-        contestsParticipated: user.contests_participated,
-        joinedDate: user.joined_date,
-        lastLogin: user.last_login,
-        isActive: user.is_active,
-        contribution: user.contribution_score,
-        friends: user.friends || [],
-        followers: user.followers || [],
-        hideFriendsAdded: user.hide_friends_added,
-        hideWhoAddedMe: user.hide_who_added_me,
-      },
-      ratingHistory: (data.rating_history || []).map((item) => ({
-        contestId: item.contest_id,
-        contestCode: item.contest_code,
-        contestName: item.contest_name,
-        date: item.date,
-        oldRating: item.old_rating,
-        newRating: item.new_rating,
-        rank: item.rank,
-        change: item.change,
-      })),
-      dailyActivity: (data.daily_activity || []).map((item) => ({
-        date: item.date,
-        count: item.count,
-        acceptedCount: item.accepted_count,
-        problemsSolved: item.problems_solved,
-      })),
-      solvedRatingDistribution: (data.solved_rating_distribution || []).map((item) => ({
-        rating: item.rating,
-        count: item.count,
-      })),
-      pastContests: (data.past_contests || []).map((item) => ({
-        id: item.contest_id,
-        code: item.contest_code,
-        name: item.contest_name,
-        type: item.contest_type,
-        startTime: item.start_time,
-        rank: item.rank ?? null,
-        solvedCount: item.solved_count,
-        totalProblems: item.total_problems,
-        oldRating: item.old_rating ?? null,
-        newRating: item.new_rating ?? null,
-        ratingChange: item.rating_change ?? null,
-      })),
-      favorites: data.favorites || [],
-      submissions: (data.submissions || []).map((item) => ({
-        id: item.submission_id,
-        userId: String(item.user_id),
-        username: item.username,
-        problemId: item.problem_code || String(item.problem_id),
-        problemTitle: item.problem_title,
-        language: item.language,
-        verdict: item.verdict,
-        time: item.execution_time_ms,
-        memory: item.memory_used_kb,
-        submittedAt: item.submitted_at,
-        sourceCode: item.source_code,
-      })),
-    };
+    const body = {};
+    if (payloadInput.username !== undefined) body.username = payloadInput.username;
+    if (payloadInput.email !== undefined) body.email = payloadInput.email;
+    if (payloadInput.displayName !== undefined || payloadInput.display_name !== undefined) {
+      body.display_name = payloadInput.displayName ?? payloadInput.display_name;
+    }
+    if (payloadInput.bio !== undefined) body.bio = payloadInput.bio;
+    if (payloadInput.avatar !== undefined || payloadInput.avatar_url !== undefined) {
+      body.avatar_url = payloadInput.avatar ?? payloadInput.avatar_url;
+    }
+    if (payloadInput.countryCode !== undefined || payloadInput.country_code !== undefined) {
+      body.country_code = payloadInput.countryCode ?? payloadInput.country_code;
+    }
+    if (payloadInput.university !== undefined) body.university = payloadInput.university;
+    if (
+      payloadInput.hideFriendsAdded !== undefined ||
+      payloadInput.hide_friends_added !== undefined
+    ) {
+      body.hide_friends_added =
+        payloadInput.hideFriendsAdded ?? payloadInput.hide_friends_added;
+    }
+    if (
+      payloadInput.hideWhoAddedMe !== undefined ||
+      payloadInput.hide_who_added_me !== undefined
+    ) {
+      body.hide_who_added_me = payloadInput.hideWhoAddedMe ?? payloadInput.hide_who_added_me;
+    }
+
+    const endpoint = username
+      ? `/api/users/${encodeURIComponent(username)}/profile`
+      : "/api/profile";
+    const data = await requestJSON(endpoint, {
+      ...reqOptions,
+      method: "PUT",
+      body,
+    });
+    return mapBackendProfile(data);
+  },
+
+  async getDashboardStats(options = {}) {
+    return requestJSON("/api/dashboard/stats", options);
   },
 
   async getRankings(filters = {}, options = {}) {
@@ -745,6 +904,187 @@ export const api = {
       body: { email: email.trim() },
       token: "",
       signal: options.signal,
+    });
+  },
+
+  async getBlogs(filters = {}, options = {}) {
+    const params = new URLSearchParams();
+    if (filters.page) params.set("page", String(filters.page));
+    if (filters.limit) params.set("limit", String(filters.limit));
+    if (filters.category && filters.category !== "ALL" && filters.category !== "All") {
+      params.set("category", filters.category);
+    }
+    if (filters.status) params.set("status", filters.status);
+    if (filters.search?.trim()) params.set("search", filters.search.trim());
+    if (filters.author?.trim()) params.set("author", filters.author.trim());
+    const qs = params.toString();
+    const data = await requestJSON(`/api/blogs${qs ? `?${qs}` : ""}`, options);
+    return {
+      items: Array.isArray(data?.items) ? data.items.map(mapBackendBlog) : [],
+      pagination: data?.pagination || { page: 1, limit: 20, total: 0, total_pages: 0 },
+    };
+  },
+
+  async getBlog(id, options = {}) {
+    try {
+      const data = await requestJSON(`/api/blogs/${encodeURIComponent(id)}`, options);
+      return data ? mapBackendBlog(data) : null;
+    } catch (err) {
+      if (err.status === 404) return null;
+      throw err;
+    }
+  },
+
+  async createBlog(data, options = {}) {
+    const payload = {
+      title: data.title,
+      category: data.category,
+      summary: data.summary || "",
+      content: data.content,
+      tags: Array.isArray(data.tags) ? data.tags : [],
+    };
+    if (data.contestId !== undefined && data.contestId !== null) {
+      payload.contest_id = data.contestId;
+    }
+    if (data.status) {
+      payload.status = data.status;
+    }
+    const created = await requestJSON("/api/blogs", {
+      ...options,
+      method: "POST",
+      body: payload,
+    });
+    return mapBackendBlog(created);
+  },
+
+  async updateBlog(id, data, options = {}) {
+    const payload = {};
+    if (data.title !== undefined) payload.title = data.title;
+    if (data.category !== undefined) payload.category = data.category;
+    if (data.summary !== undefined) payload.summary = data.summary;
+    if (data.content !== undefined) payload.content = data.content;
+    if (data.tags !== undefined) payload.tags = data.tags;
+    if (data.status !== undefined) payload.status = data.status;
+    const updated = await requestJSON(`/api/blogs/${encodeURIComponent(id)}`, {
+      ...options,
+      method: "PUT",
+      body: payload,
+    });
+    return mapBackendBlog(updated);
+  },
+
+  async updateBlogStatus(id, status, options = {}) {
+    return requestJSON(`/api/blogs/${encodeURIComponent(id)}/status`, {
+      ...options,
+      method: "PATCH",
+      body: { status },
+    });
+  },
+
+  async deleteBlog(id, options = {}) {
+    return requestJSON(`/api/blogs/${encodeURIComponent(id)}`, {
+      ...options,
+      method: "DELETE",
+    });
+  },
+
+  async getBlogComments(blogId, params = {}, options = {}) {
+    const qsParams = new URLSearchParams();
+    if (params.page) qsParams.set("page", String(params.page));
+    if (params.limit) qsParams.set("limit", String(params.limit));
+    const qs = qsParams.toString();
+    const data = await requestJSON(
+      `/api/blogs/${encodeURIComponent(blogId)}/comments${qs ? `?${qs}` : ""}`,
+      options,
+    );
+    return {
+      items: Array.isArray(data?.items) ? data.items.map(mapBackendBlogComment) : [],
+      pagination: data?.pagination || { page: 1, limit: 20, total: 0, total_pages: 0 },
+    };
+  },
+
+  async createBlogComment(blogId, content, options = {}) {
+    const created = await requestJSON(`/api/blogs/${encodeURIComponent(blogId)}/comments`, {
+      ...options,
+      method: "POST",
+      body: { content },
+    });
+    return mapBackendBlogComment(created);
+  },
+
+  async deleteBlogComment(blogId, commentId, options = {}) {
+    return requestJSON(
+      `/api/blogs/${encodeURIComponent(blogId)}/comments/${encodeURIComponent(commentId)}`,
+      {
+        ...options,
+        method: "DELETE",
+      },
+    );
+  },
+
+  async toggleBlogLike(blogId, options = {}) {
+    const data = await requestJSON(`/api/blogs/${encodeURIComponent(blogId)}/like`, {
+      ...options,
+      method: "POST",
+    });
+    return {
+      blogId: data?.blog_id ?? blogId,
+      likesCount: data?.likes_count ?? 0,
+      liked: Boolean(data?.liked),
+    };
+  },
+
+  async toggleCommentLike(blogId, commentId, options = {}) {
+    const data = await requestJSON(
+      `/api/blogs/${encodeURIComponent(blogId)}/comments/${encodeURIComponent(commentId)}/like`,
+      {
+        ...options,
+        method: "POST",
+      },
+    );
+    return {
+      commentId: data?.comment_id ?? commentId,
+      blogId: data?.blog_id ?? blogId,
+      upvotesCount: data?.upvotes_count ?? 0,
+      liked: Boolean(data?.liked),
+    };
+  },
+
+  async getProblemEditorial(problemIdOrCode, options = {}) {
+    try {
+      const data = await requestJSON(
+        `/api/problems/${encodeURIComponent(problemIdOrCode)}/editorial`,
+        options,
+      );
+      return mapBackendEditorial(data);
+    } catch (err) {
+      if (err.status === 404) return null;
+      throw err;
+    }
+  },
+
+  async upsertProblemEditorial(problemIdOrCode, data, options = {}) {
+    const saved = await requestJSON(
+      `/api/problems/${encodeURIComponent(problemIdOrCode)}/editorial`,
+      {
+        ...options,
+        method: "PUT",
+        body: {
+          title: data.title,
+          content: data.content,
+          time_complexity: data.timeComplexity ?? data.time_complexity ?? null,
+          space_complexity: data.spaceComplexity ?? data.space_complexity ?? null,
+          is_published: data.isPublished ?? data.is_published ?? true,
+        },
+      },
+    );
+    return mapBackendEditorial(saved);
+  },
+
+  async deleteProblemEditorial(problemIdOrCode, options = {}) {
+    return requestJSON(`/api/problems/${encodeURIComponent(problemIdOrCode)}/editorial`, {
+      ...options,
+      method: "DELETE",
     });
   },
 };

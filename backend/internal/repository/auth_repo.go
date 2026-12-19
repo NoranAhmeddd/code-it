@@ -40,9 +40,9 @@ func (r *UserRepository) RegisterUser(ctx context.Context, username, email, pass
 		created.Role = roleName
 
 		if err := tx.QueryRowContext(ctx, `
-			INSERT INTO dbo.users (role_id, username, email, password_hash, is_active)
+			INSERT INTO dbo.users (role_id, username, email, password_hash, is_active, rating, max_rating)
 			OUTPUT INSERTED.user_id, INSERTED.is_active, INSERTED.rating, INSERTED.max_rating
-			VALUES (@p1, @p2, @p3, @p4, 1)
+			VALUES (@p1, @p2, @p3, @p4, 1, 0, 0)
 		`, roleID, created.Username, created.Email, passwordHash).Scan(
 			&created.UserID, &created.IsActive, &created.Rating, &created.MaxRating,
 		); err != nil {

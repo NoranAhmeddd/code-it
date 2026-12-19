@@ -109,6 +109,7 @@ func (r *BlogRepository) ListBlogs(ctx context.Context, params model.BlogQueryPa
 	offset := (page - 1) * limit
 	offsetRef := addArg(offset)
 	limitRef := addArg(limit)
+	viewerRef := addArg(params.ViewerUserID)
 
 	query := fmt.Sprintf(`
 		SELECT
@@ -127,6 +128,10 @@ func (r *BlogRepository) ListBlogs(ctx context.Context, params model.BlogQueryPa
 			b.created_at,
 			b.updated_at,
 			ISNULL((SELECT COUNT(*) FROM dbo.blog_comments bc WHERE bc.blog_id = b.blog_id), 0) AS comments_count,
+			ISNULL((SELECT COUNT(*) FROM dbo.blog_likes bl WHERE bl.blog_id = b.blog_id), 0) AS likes_count,
+			CASE WHEN %s > 0 AND EXISTS (
+				SELECT 1 FROM dbo.blog_likes bl2 WHERE bl2.blog_id = b.blog_id AND bl2.user_id = %s
+			) THEN CAST(1 AS BIT) ELSE CAST(0 AS BIT) END AS liked_by_me,
 			COUNT(*) OVER() AS total_count
 		FROM dbo.blogs b
 		INNER JOIN dbo.users u ON u.user_id = b.author_id
@@ -134,7 +139,7 @@ func (r *BlogRepository) ListBlogs(ctx context.Context, params model.BlogQueryPa
 		%s
 		ORDER BY ISNULL(b.published_at, b.created_at) DESC, b.blog_id DESC
 		OFFSET %s ROWS FETCH NEXT %s ROWS ONLY
-	`, whereClause, offsetRef, limitRef)
+	`, viewerRef, viewerRef, whereClause, offsetRef, limitRef)
 
 	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -156,7 +161,7 @@ func (r *BlogRepository) ListBlogs(ctx context.Context, params model.BlogQueryPa
 		if err := rows.Scan(
 			&b.BlogID, &b.AuthorID, &b.Author, &b.AuthorRating, &avatar,
 			&contestID, &b.Title, &b.Category, &summary, &b.Content, &b.Status,
-			&pubAt, &createdAt, &updatedAt, &b.CommentsCount, &totalCount,
+			&pubAt, &createdAt, &updatedAt, &b.CommentsCount, &b.LikesCount, &b.LikedByMe, &totalCount,
 		); err != nil {
 			return nil, err
 		}
@@ -176,7 +181,7 @@ func (r *BlogRepository) ListBlogs(ctx context.Context, params model.BlogQueryPa
 	}
 
 	if len(blogs) == 0 && page > 1 {
-		countArgs := args[:len(args)-2]
+		countArgs := args[:len(args)-3]
 		countQuery := fmt.Sprintf(`
 			SELECT COUNT(*)
 			FROM dbo.blogs b
@@ -242,7 +247,8 @@ func (r *BlogRepository) GetBlogByID(ctx context.Context, blogID int64) (*model.
 			b.published_at,
 			b.created_at,
 			b.updated_at,
-			ISNULL((SELECT COUNT(*) FROM dbo.blog_comments bc WHERE bc.blog_id = b.blog_id), 0) AS comments_count
+			ISNULL((SELECT COUNT(*) FROM dbo.blog_comments bc WHERE bc.blog_id = b.blog_id), 0) AS comments_count,
+			ISNULL((SELECT COUNT(*) FROM dbo.blog_likes bl WHERE bl.blog_id = b.blog_id), 0) AS likes_count
 		FROM dbo.blogs b
 		INNER JOIN dbo.users u ON u.user_id = b.author_id
 		LEFT JOIN dbo.user_profiles up ON up.user_id = u.user_id
@@ -250,7 +256,7 @@ func (r *BlogRepository) GetBlogByID(ctx context.Context, blogID int64) (*model.
 	`, blogID).Scan(
 		&b.BlogID, &b.AuthorID, &b.Author, &b.AuthorRating, &avatar,
 		&contestID, &b.Title, &b.Category, &summary, &b.Content, &b.Status,
-		&pubAt, &createdAt, &updatedAt, &b.CommentsCount,
+		&pubAt, &createdAt, &updatedAt, &b.CommentsCount, &b.LikesCount,
 	)
 	if err == sql.ErrNoRows {
 		return nil, ErrNotFound
@@ -639,6 +645,179 @@ func (r *BlogRepository) DeleteComment(ctx context.Context, blogID, commentID, a
 		`, commentID, blogID)
 		return err
 	})
+}
+
+// IsBlogLikedByUser reports whether the given user has liked the specified blog.
+func (r *BlogRepository) IsBlogLikedByUser(ctx context.Context, blogID, userID int64) (bool, error) {
+	if r == nil || r.db == nil || userID <= 0 {
+		return false, nil
+	}
+	var count int
+	if err := r.db.QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM dbo.blog_likes WHERE blog_id = @p1 AND user_id = @p2
+	`, blogID, userID).Scan(&count); err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
+// GetLikedCommentIDs returns the set of comment IDs in a blog liked by the given user.
+func (r *BlogRepository) GetLikedCommentIDs(ctx context.Context, blogID, userID int64) (map[int64]bool, error) {
+	liked := make(map[int64]bool)
+	if r == nil || r.db == nil || userID <= 0 {
+		return liked, nil
+	}
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT bcl.comment_id
+		FROM dbo.blog_comment_likes bcl
+		INNER JOIN dbo.blog_comments bc ON bc.comment_id = bcl.comment_id
+		WHERE bc.blog_id = @p1 AND bcl.user_id = @p2
+	`, blogID, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid int64
+		if err := rows.Scan(&cid); err != nil {
+			return nil, err
+		}
+		liked[cid] = true
+	}
+	return liked, rows.Err()
+}
+
+// ToggleBlogLike toggles a user's like on a blog post atomically and prevents duplicate likes.
+func (r *BlogRepository) ToggleBlogLike(ctx context.Context, blogID, userID int64) (*model.BlogLikeResponse, error) {
+	if r == nil || r.db == nil {
+		return nil, ErrNilDB
+	}
+
+	var resp model.BlogLikeResponse
+	err := WithTx(ctx, r.db, func(tx *sql.Tx) error {
+		var exists int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM dbo.blogs WHERE blog_id = @p1`, blogID).Scan(&exists); err != nil {
+			return err
+		}
+		if exists == 0 {
+			return ErrNotFound
+		}
+
+		var likedCount int
+		if err := tx.QueryRowContext(ctx, `
+			SELECT COUNT(*)
+			FROM dbo.blog_likes WITH (UPDLOCK, HOLDLOCK)
+			WHERE blog_id = @p1 AND user_id = @p2
+		`, blogID, userID).Scan(&likedCount); err != nil {
+			return err
+		}
+
+		liked := false
+		if likedCount > 0 {
+			if _, err := tx.ExecContext(ctx, `
+				DELETE FROM dbo.blog_likes WHERE blog_id = @p1 AND user_id = @p2
+			`, blogID, userID); err != nil {
+				return err
+			}
+		} else {
+			if _, err := tx.ExecContext(ctx, `
+				INSERT INTO dbo.blog_likes (blog_id, user_id) VALUES (@p1, @p2)
+			`, blogID, userID); err != nil {
+				return err
+			}
+			liked = true
+		}
+
+		var total int
+		if err := tx.QueryRowContext(ctx, `
+			SELECT COUNT(*) FROM dbo.blog_likes WHERE blog_id = @p1
+		`, blogID).Scan(&total); err != nil {
+			return err
+		}
+
+		resp = model.BlogLikeResponse{
+			BlogID:     blogID,
+			LikesCount: total,
+			Liked:      liked,
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
+// ToggleCommentLike toggles a user's like on a blog comment atomically and prevents duplicate likes.
+func (r *BlogRepository) ToggleCommentLike(ctx context.Context, blogID, commentID, userID int64) (*model.CommentLikeResponse, error) {
+	if r == nil || r.db == nil {
+		return nil, ErrNilDB
+	}
+
+	var resp model.CommentLikeResponse
+	err := WithTx(ctx, r.db, func(tx *sql.Tx) error {
+		var exists int
+		if err := tx.QueryRowContext(ctx, `
+			SELECT COUNT(*) FROM dbo.blog_comments WHERE comment_id = @p1 AND blog_id = @p2
+		`, commentID, blogID).Scan(&exists); err != nil {
+			return err
+		}
+		if exists == 0 {
+			return ErrNotFound
+		}
+
+		var likedCount int
+		if err := tx.QueryRowContext(ctx, `
+			SELECT COUNT(*)
+			FROM dbo.blog_comment_likes WITH (UPDLOCK, HOLDLOCK)
+			WHERE comment_id = @p1 AND user_id = @p2
+		`, commentID, userID).Scan(&likedCount); err != nil {
+			return err
+		}
+
+		liked := false
+		if likedCount > 0 {
+			if _, err := tx.ExecContext(ctx, `
+				DELETE FROM dbo.blog_comment_likes WHERE comment_id = @p1 AND user_id = @p2
+			`, commentID, userID); err != nil {
+				return err
+			}
+		} else {
+			if _, err := tx.ExecContext(ctx, `
+				INSERT INTO dbo.blog_comment_likes (comment_id, user_id) VALUES (@p1, @p2)
+			`, commentID, userID); err != nil {
+				return err
+			}
+			liked = true
+		}
+
+		var total int
+		if err := tx.QueryRowContext(ctx, `
+			SELECT COUNT(*) FROM dbo.blog_comment_likes WHERE comment_id = @p1
+		`, commentID).Scan(&total); err != nil {
+			return err
+		}
+
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE dbo.blog_comments
+			SET upvotes_count = @p2, updated_at = SYSDATETIMEOFFSET()
+			WHERE comment_id = @p1
+		`, commentID, total); err != nil {
+			return err
+		}
+
+		resp = model.CommentLikeResponse{
+			CommentID:    commentID,
+			BlogID:       blogID,
+			UpvotesCount: total,
+			Liked:        liked,
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &resp, nil
 }
 
 // GetEditorialByProblem retrieves the editorial associated with a problem ID or code.

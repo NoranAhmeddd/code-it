@@ -66,10 +66,12 @@ export default function ContestDetailPage() {
         setContest(detail);
         setParticipants(Array.isArray(parts) ? parts : []);
       } catch (err) {
-        if (err.name === "AbortError") return;
+        if (err.name === "AbortError" || signal?.aborted) return;
         setError(err.message || "Failed to load contest details.");
       } finally {
-        setLoading(false);
+        if (!signal?.aborted) {
+          setLoading(false);
+        }
       }
     },
     [id, currentUser?.username],
@@ -109,15 +111,31 @@ export default function ContestDetailPage() {
   const submissions = contest?.submissions || [];
 
   const getProblemStatus = (problem) => {
-    const subs = submissions.filter(
-      (s) =>
-        (s.problem_code === problem.problemCode || s.problem_id === problem.problemId) &&
-        (!currentUser?.username || s.username === currentUser.username),
-    );
+    const viewerLower = String(currentUser?.username || "").toLowerCase();
+    const subs = submissions.filter((s) => {
+      const matchesProblem =
+        s.problem_code === problem.problemCode ||
+        s.problem_id === problem.problemId ||
+        String(s.problem_code || "").toLowerCase() === String(problem.id || "").toLowerCase();
+      if (!matchesProblem) return false;
+      if (!viewerLower) return true;
+      return String(s.username || "").toLowerCase() === viewerLower;
+    });
 
     if (subs.some((s) => s.verdict === "AC")) {
       return { status: "solved", label: "Accepted" };
     }
+
+    if (viewerLower && problem.label) {
+      const userStanding = standings.find(
+        (row) => String(row.username || "").toLowerCase() === viewerLower,
+      );
+      const cell = userStanding?.problemResults?.[problem.label];
+      if (cell?.verdict === "AC") {
+        return { status: "solved", label: "Accepted" };
+      }
+    }
+
     if (subs.some((s) => s.verdict === "QUEUE" || s.verdict === "PENDING")) {
       return { status: "queue", label: "In Queue" };
     }
@@ -227,16 +245,24 @@ export default function ContestDetailPage() {
   const startMs = new Date(contest.startTime).getTime();
   const endMs = new Date(contest.endTime).getTime();
   const hasStarted = Number.isFinite(startMs) && nowMs >= startMs;
+  const effectiveStatus =
+    contest.status === "cancelled"
+      ? "cancelled"
+      : Number.isFinite(endMs) && nowMs >= endMs
+        ? "past"
+        : hasStarted
+          ? "active"
+          : contest.status || "upcoming";
   const effectiveTab = !hasStarted && activeTab !== "participants" ? "participants" : activeTab;
 
   const canRegister =
     !contest.registered &&
     contest.reviewStatus === "approved" &&
-    contest.status !== "cancelled" &&
-    contest.status !== "past" &&
+    effectiveStatus !== "cancelled" &&
+    effectiveStatus !== "past" &&
     nowMs < endMs;
   const canUnregister =
-    contest.registered && contest.status === "upcoming" && nowMs < startMs;
+    contest.registered && effectiveStatus === "upcoming" && nowMs < startMs;
 
   return (
     <div className="max-w-7xl mx-auto px-4 py-8 space-y-6">
@@ -248,7 +274,7 @@ export default function ContestDetailPage() {
             <span>•</span>
             <span>{contest.scoringType} Rules</span>
             <span>•</span>
-            <span className="uppercase">{contest.status}</span>
+            <span className="uppercase">{effectiveStatus}</span>
           </div>
           <h1 className="text-2xl font-black text-white tracking-tight">{contest.name}</h1>
           <div className="text-xs text-slate-400">
@@ -265,18 +291,18 @@ export default function ContestDetailPage() {
           {/* Live Timer */}
           <div className="bg-slate-950 border border-slate-800 p-4 rounded-xl text-left sm:text-right">
             <div className="text-[11px] text-slate-400 font-mono uppercase">
-              {contest.status === "upcoming"
+              {effectiveStatus === "upcoming"
                 ? "Starts In"
-                : contest.status === "active"
+                : effectiveStatus === "active"
                   ? "Contest Remaining Time"
                   : "Contest Status"}
             </div>
             <div className="text-2xl font-extrabold font-mono text-rose-500 mt-0.5">
-              {contest.status === "upcoming"
+              {effectiveStatus === "upcoming"
                 ? formatRemaining(contest.startTime)
-                : contest.status === "active"
+                : effectiveStatus === "active"
                   ? formatRemaining(contest.endTime)
-                  : contest.status === "cancelled"
+                  : effectiveStatus === "cancelled"
                     ? "Cancelled"
                     : "Ended"}
             </div>
@@ -448,7 +474,7 @@ export default function ContestDetailPage() {
                       return (
                         <tr
                           key={p.label || p.id}
-                          onClick={() => navigate(`/problems/${p.id}`)}
+                          onClick={() => navigate(`/contests/${contest.id}/problems/${p.id}`)}
                           className="cursor-pointer hover:bg-slate-800/40 transition group"
                         >
                           <td className="text-center" onClick={(e) => e.stopPropagation()}>
@@ -523,7 +549,7 @@ export default function ContestDetailPage() {
 
                           <td className="text-right">
                             <Link
-                              to={`/problems/${p.id}`}
+                              to={`/contests/${contest.id}/problems/${p.id}`}
                               className="inline-flex items-center space-x-1 px-3 py-1.5 bg-blue-600 group-hover:bg-blue-500 text-white rounded text-xs font-semibold transition shadow-sm"
                               onClick={(e) => e.stopPropagation()}
                             >

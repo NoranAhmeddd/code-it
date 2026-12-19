@@ -53,6 +53,7 @@ func New(cfg *config.Config, db *sql.DB) http.Handler {
 	authService := service.NewAuthService(userRepo, tokenManager, emailSender, appBaseURL, verificationTTL)
 	authHandler := handler.NewAuthHandler(authService)
 	requireAuth := middleware.Authenticate(tokenManager, userRepo)
+	optionalAuth := middleware.OptionalAuthenticate(tokenManager, userRepo)
 
 	contestRepo := repository.NewContestRepository(db)
 	submissionRepo := repository.NewSubmissionRepository(db)
@@ -123,16 +124,18 @@ blogHandler := handler.NewBlogHandler(blogRepo)
 	mux.Handle("GET /api/auth/me", requireAuth(http.HandlerFunc(authHandler.Me)))
 
 	// Blogs, comments & problem editorials APIs
-	mux.HandleFunc("GET /api/blogs", blogHandler.ListBlogs)
-	mux.HandleFunc("GET /api/blogs/{id}", blogHandler.GetBlog)
+	mux.Handle("GET /api/blogs", optionalAuth(http.HandlerFunc(blogHandler.ListBlogs)))
+	mux.Handle("GET /api/blogs/{id}", optionalAuth(http.HandlerFunc(blogHandler.GetBlog)))
 	mux.Handle("POST /api/blogs", requireAuth(http.HandlerFunc(blogHandler.CreateBlog)))
 	mux.Handle("PUT /api/blogs/{id}", requireAuth(http.HandlerFunc(blogHandler.UpdateBlog)))
 	mux.Handle("PATCH /api/blogs/{id}/status", middleware.Chain(http.HandlerFunc(blogHandler.UpdateBlogStatus), requireAuth, requireAdmin))
 	mux.Handle("DELETE /api/blogs/{id}", requireAuth(http.HandlerFunc(blogHandler.DeleteBlog)))
+	mux.Handle("POST /api/blogs/{id}/like", requireAuth(http.HandlerFunc(blogHandler.ToggleBlogLike)))
 
-	mux.HandleFunc("GET /api/blogs/{id}/comments", blogHandler.ListComments)
+	mux.Handle("GET /api/blogs/{id}/comments", optionalAuth(http.HandlerFunc(blogHandler.ListComments)))
 	mux.Handle("POST /api/blogs/{id}/comments", requireAuth(http.HandlerFunc(blogHandler.CreateComment)))
 	mux.Handle("DELETE /api/blogs/{id}/comments/{commentId}", requireAuth(http.HandlerFunc(blogHandler.DeleteComment)))
+	mux.Handle("POST /api/blogs/{id}/comments/{commentId}/like", requireAuth(http.HandlerFunc(blogHandler.ToggleCommentLike)))
 
 	mux.HandleFunc("GET /api/problems/{id}/editorial", blogHandler.GetProblemEditorial)
 	mux.Handle("POST /api/problems/{id}/editorial", middleware.Chain(http.HandlerFunc(blogHandler.UpsertProblemEditorial), requireAuth, requireAdmin))
@@ -144,7 +147,7 @@ blogHandler := handler.NewBlogHandler(blogRepo)
 	ginEngine := gin.New()
 	ginEngine.Use(gin.Recovery())
 
-	authMiddleware := middleware.RequireGinAuth()
+	authMiddleware := middleware.RequireGinAuthWithJWT(tokenManager, userRepo)
 	ownerOrAdmin := middleware.RequireProfileOwnerOrAdmin("username")
 
 	ginEngine.GET("/api/users/:username", profileHandler.GetProfile)

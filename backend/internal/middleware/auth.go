@@ -114,3 +114,38 @@ func RequireRole(allowedRoles ...string) Middleware {
 func RequireAdmin() Middleware {
 	return RequireRole(model.RoleAdmin)
 }
+
+// OptionalAuthenticate attaches the authenticated user to the request context if a valid
+// Bearer token is provided, but allows unauthenticated requests to proceed.
+func OptionalAuthenticate(verifier TokenVerifier, lookup AuthUserLookup) Middleware {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			authHeader := strings.TrimSpace(r.Header.Get("Authorization"))
+			if authHeader == "" || verifier == nil || lookup == nil {
+				next.ServeHTTP(w, r)
+				return
+			}
+
+			parts := strings.SplitN(authHeader, " ", 2)
+			if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") || strings.TrimSpace(parts[1]) == "" {
+				next.ServeHTTP(w, r)
+				return
+			}
+
+			userID, err := verifier.VerifyToken(parts[1])
+			if err != nil {
+				next.ServeHTTP(w, r)
+				return
+			}
+
+			user, err := lookup.GetAuthUserByID(r.Context(), userID)
+			if err != nil || !user.IsActive {
+				next.ServeHTTP(w, r)
+				return
+			}
+
+			ctx := WithAuthenticatedUser(r.Context(), user)
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	}
+}

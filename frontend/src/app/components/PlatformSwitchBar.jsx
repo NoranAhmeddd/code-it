@@ -4,7 +4,7 @@ import { Trophy, GraduationCap, Sparkles } from "lucide-react";
 import { useNavigate } from "@/app/router-compat";
 
 export default function PlatformSwitchBar() {
-  const { platformMode, setPlatformMode, userRole, setRole, currentUser } = useApp();
+  const { platformMode, setPlatformMode, currentUser } = useApp();
   const navigate = useNavigate();
 
   const handleModeSwitch = (mode) => {
@@ -78,23 +78,8 @@ export default function PlatformSwitchBar() {
           </button>
         </div>
 
-        {/* Right: Quick Role Selector */}
+        {/* Right: Current User */}
         <div className="flex items-center space-x-2 text-[11px]">
-          <span className="text-slate-400 hidden sm:inline">Role:</span>
-          {["student", "teacher", "admin"].map((r) => (
-            <button
-              key={r}
-              onClick={() => setRole(r)}
-              className={`px-2 sm:px-2.5 py-1 rounded-md capitalize font-medium transition ${
-                userRole === r
-                  ? "bg-slate-700 text-white font-bold ring-1 ring-slate-500"
-                  : "text-slate-400 hover:text-slate-200 hover:bg-slate-800"
-              }`}
-            >
-              {r}
-            </button>
-          ))}
-          <span className="text-slate-600 hidden lg:inline">|</span>
           <span className="text-slate-300 font-mono hidden lg:inline">
             @{currentUser?.username}
           </span>
