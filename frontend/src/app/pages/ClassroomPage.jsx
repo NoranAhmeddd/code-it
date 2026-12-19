@@ -36,14 +36,20 @@ export default function ClassroomPage() {
   return (
     <div className="max-w-6xl mx-auto px-4 py-8 space-y-6">
       {/* Header and Cohort Switcher */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-2">
         <div>
-          <span className="text-[11px] font-semibold text-indigo-700 uppercase tracking-wider">
-            Academic Cohort &amp; Classroom
+          <span className="lum-chip lum-chip-water font-mono text-[10px] uppercase tracking-widest mb-2">
+            Water · Academic Cohort
           </span>
-          <h1 className="text-2xl font-bold text-slate-900 mt-1">{currentClassroom.name}</h1>
-          <p className="text-xs text-slate-600 mt-0.5">
-            Instructor: <strong>{currentClassroom.teacherName}</strong> •{" "}
+          <h1
+            className="lum-display text-3xl sm:text-4xl font-bold"
+            style={{ color: "var(--lum-ink)" }}
+          >
+            {currentClassroom.name}
+          </h1>
+          <p className="text-xs mt-1" style={{ color: "var(--lum-ink-muted)" }}>
+            Instructor:{" "}
+            <strong style={{ color: "var(--lum-ink)" }}>{currentClassroom.teacherName}</strong> ·{" "}
             {currentClassroom.studentCount} enrolled students
           </p>
         </div>
@@ -55,7 +61,7 @@ export default function ClassroomPage() {
             const cls = mockData.classrooms.find((c) => c.id === e.target.value);
             if (cls) setAnnouncements(cls.announcements);
           }}
-          className="bg-white border border-slate-300 rounded-md px-3 py-1.5 text-xs text-slate-800 font-semibold focus:outline-none focus:border-indigo-600"
+          className="lum-select rounded-full px-4 py-2 text-xs font-semibold"
         >
           {mockData.classrooms.map((c) => (
             <option key={c.id} value={c.id}>
@@ -66,19 +72,18 @@ export default function ClassroomPage() {
       </div>
 
       {/* Tabs */}
-      <div className="flex border-b border-slate-200 space-x-6 text-sm">
+      <div className="flex flex-wrap gap-2 text-xs">
         {[
           { id: "announcements", label: "Announcements" },
           { id: "leaderboard", label: "Cohort Standings" },
           { id: "curriculum", label: "Assigned Curriculum" },
         ].map((t) => (
           <button
+            type="button"
             key={t.id}
             onClick={() => setActiveTab(t.id)}
-            className={`pb-3 font-medium transition ${
-              activeTab === t.id
-                ? "text-indigo-600 border-b-2 border-indigo-600 font-semibold"
-                : "text-slate-500 hover:text-slate-800"
+            className={`cursor-pointer px-4 py-2 rounded-full font-semibold transition ${
+              activeTab === t.id ? "lum-btn-water !rounded-full" : "lum-chip"
             }`}
           >
             {t.label}

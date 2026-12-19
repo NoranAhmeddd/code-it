@@ -93,6 +93,13 @@ type ContestStandingsResponse struct {
 	Standings   []ContestStandingRow `json:"standings"`
 }
 
+type ContestParticipant struct {
+	UserID       int64  `json:"user_id"`
+	Username     string `json:"username"`
+	Rating       int    `json:"rating"`
+	RegisteredAt string `json:"registered_at"`
+}
+
 type StandingsBroadcastMessage struct {
 	Type                    string               `json:"type"`
 	ContestID               int64                `json:"contest_id"`

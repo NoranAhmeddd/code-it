@@ -199,12 +199,18 @@ func ValidateUpdateProfileRequest(req *model.UpdateUserProfileRequest) error {
 		hasField = true
 		trimmed := strings.TrimSpace(*req.AvatarURL)
 		if trimmed != "" {
-			if len(trimmed) > 2048 {
-				return response.NewAppError(http.StatusBadRequest, "validation_error", "Avatar URL must not exceed 2048 characters", nil)
-			}
-			parsed, err := url.ParseRequestURI(trimmed)
-			if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
-				return response.NewAppError(http.StatusBadRequest, "validation_error", "Avatar URL must be a valid http or https URL", nil)
+			if strings.HasPrefix(strings.ToLower(trimmed), "data:image/") {
+				if len(trimmed) > 512*1024 {
+					return response.NewAppError(http.StatusBadRequest, "validation_error", "Uploaded avatar image must not exceed 512 KB", nil)
+				}
+			} else {
+				if len(trimmed) > 2048 {
+					return response.NewAppError(http.StatusBadRequest, "validation_error", "Avatar URL must not exceed 2048 characters", nil)
+				}
+				parsed, err := url.ParseRequestURI(trimmed)
+				if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+					return response.NewAppError(http.StatusBadRequest, "validation_error", "Avatar URL must be a valid http or https URL", nil)
+				}
 			}
 		}
 		req.AvatarURL = &trimmed

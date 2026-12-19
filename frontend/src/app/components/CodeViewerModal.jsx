@@ -186,28 +186,28 @@ export default function CodeViewerModal({ submission, onClose }) {
       }}
     >
       <div
-        className={`bg-[#181824] border border-slate-700/80 shadow-2xl flex flex-col transition-all duration-200 overflow-hidden ${
+        className={`bg-[#121a2b] border border-slate-700/70 shadow-2xl flex flex-col transition-all duration-200 overflow-hidden ${
           isExpanded
             ? "w-full h-full max-w-none rounded-none border-0"
             : "w-full max-w-5xl h-[85vh] rounded-2xl"
         }`}
       >
         {/* VSCode Titlebar */}
-        <div className="bg-[#12121c] border-b border-slate-800 px-5 py-3 flex items-center justify-between shrink-0 select-none">
+        <div className="bg-[#0b1120] border-b border-slate-800/90 px-5 py-3 flex items-center justify-between shrink-0 select-none">
           <div className="flex items-center space-x-3">
             <div className="flex items-center space-x-1.5">
               <button
                 type="button"
                 onClick={onClose}
-                className="w-3 h-3 rounded-full bg-red-500/80 hover:bg-red-500 hover:ring-2 hover:ring-red-400/50 inline-block transition cursor-pointer"
+                className="w-3 h-3 rounded-full bg-rose-500/80 hover:bg-rose-500 focus-visible:outline-2 focus-visible:outline-rose-400 inline-block transition cursor-pointer"
                 title="Close (Esc)"
                 aria-label="Close"
               />
-              <span className="w-3 h-3 rounded-full bg-yellow-500/80 inline-block"></span>
+              <span className="w-3 h-3 rounded-full bg-amber-500/80 inline-block"></span>
               <button
                 type="button"
                 onClick={() => setIsExpanded(!isExpanded)}
-                className="w-3 h-3 rounded-full bg-green-500/80 hover:bg-green-500 inline-block transition cursor-pointer"
+                className="w-3 h-3 rounded-full bg-emerald-500/80 hover:bg-emerald-500 focus-visible:outline-2 focus-visible:outline-emerald-400 inline-block transition cursor-pointer"
                 title={isExpanded ? "Restore size" : "Expand full screen"}
                 aria-label="Toggle full screen"
               />
@@ -217,19 +217,19 @@ export default function CodeViewerModal({ submission, onClose }) {
 
             <div className="flex items-center space-x-2 text-xs font-mono">
               <FileCode size={15} className="text-blue-400" />
-              <span className="font-bold text-white">
+              <span className="font-semibold text-slate-50">
                 {submission.problemTitle || `Problem ${submission.problemId}`}
               </span>
-              <span className="text-slate-500">•</span>
-              <span className="text-slate-400 font-mono">ID: {submission.id}</span>
+              <span className="text-slate-600">•</span>
+              <span className="text-slate-400 font-mono arena-tabular">ID: {submission.id}</span>
             </div>
           </div>
 
-          <div className="flex items-center space-x-2">
+          <div className="flex items-center space-x-1.5">
             <button
               type="button"
               onClick={() => setIsExpanded(!isExpanded)}
-              className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition"
+              className="cursor-pointer p-1.5 text-slate-400 hover:text-slate-100 rounded-lg hover:bg-slate-800/80 focus-visible:outline-2 focus-visible:outline-blue-500 transition"
               title={isExpanded ? "Restore size" : "Expand full screen"}
             >
               {isExpanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
@@ -237,7 +237,7 @@ export default function CodeViewerModal({ submission, onClose }) {
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 text-slate-400 hover:text-white hover:bg-red-500/20 hover:text-red-400 rounded-lg transition"
+              className="cursor-pointer p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-400 rounded-lg focus-visible:outline-2 focus-visible:outline-blue-500 transition"
               title="Close modal (Esc)"
               aria-label="Close modal"
             >
@@ -247,25 +247,25 @@ export default function CodeViewerModal({ submission, onClose }) {
         </div>
 
         {/* Metadata Status Ribbon */}
-        <div className="bg-[#161622] border-b border-slate-800/80 px-5 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs shrink-0">
-          <div className="flex items-center space-x-4">
+        <div className="bg-[#192338] border-b border-slate-800/80 px-5 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs shrink-0">
+          <div className="flex flex-wrap items-center gap-4">
             {/* Verdict */}
             <div className="flex items-center space-x-1.5">
-              <span className="text-slate-500 font-mono text-[11px] uppercase">Verdict:</span>
+              <span className="text-slate-400 font-mono text-[11px] uppercase">Verdict:</span>
               {isAC && (
-                <span className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-950/80 text-emerald-400 border border-emerald-500/40">
+                <span className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-md text-xs font-mono font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/35">
                   <CheckCircle size={13} />
                   <span>Accepted (AC)</span>
                 </span>
               )}
               {isQueue && (
-                <span className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-950/80 text-amber-400 border border-amber-500/40">
+                <span className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-md text-xs font-mono font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/35">
                   <Clock size={13} className="animate-spin" />
                   <span>In Queue</span>
                 </span>
               )}
               {isWrong && (
-                <span className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-950/80 text-rose-400 border border-rose-500/40">
+                <span className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-md text-xs font-mono font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/35">
                   <AlertCircle size={13} />
                   <span>{getVerdictLabel(submission.verdict)}</span>
                 </span>
@@ -273,29 +273,29 @@ export default function CodeViewerModal({ submission, onClose }) {
             </div>
 
             {/* Language */}
-            <div className="flex items-center space-x-1 text-slate-300 font-mono">
-              <span className="text-slate-500 text-[11px] uppercase">Lang:</span>
-              <span className="px-2 py-0.5 bg-slate-800/80 rounded border border-slate-700/60 font-semibold text-blue-300">
+            <div className="flex items-center space-x-1.5 text-slate-300 font-mono">
+              <span className="text-slate-400 text-[11px] uppercase">Lang:</span>
+              <span className="px-2 py-0.5 bg-[#0b1120] rounded-md border border-slate-700/70 font-semibold text-cyan-300">
                 {submission.language || "C++"}
               </span>
             </div>
 
             {/* Runtime */}
-            <div className="flex items-center space-x-1 text-slate-300 font-mono">
-              <Clock size={13} className="text-slate-500" />
+            <div className="flex items-center space-x-1 text-slate-300 font-mono arena-tabular">
+              <Clock size={13} className="text-slate-400" />
               <span>{submission.time !== undefined ? `${submission.time} ms` : "—"}</span>
             </div>
 
             {/* Memory */}
-            <div className="flex items-center space-x-1 text-slate-300 font-mono">
-              <HardDrive size={13} className="text-slate-500" />
+            <div className="flex items-center space-x-1 text-slate-300 font-mono arena-tabular">
+              <HardDrive size={13} className="text-slate-400" />
               <span>{submission.memory !== undefined ? `${submission.memory} KB` : "—"}</span>
             </div>
 
             {/* Tests passed */}
             {submission.passedTests && (
-              <div className="text-slate-400 font-mono text-[11px]">
-                Passed: <strong className="text-white">{submission.passedTests}</strong>
+              <div className="text-slate-400 font-mono arena-tabular text-[11px]">
+                Passed: <strong className="text-slate-100">{submission.passedTests}</strong>
               </div>
             )}
           </div>
@@ -304,12 +304,12 @@ export default function CodeViewerModal({ submission, onClose }) {
           <button
             type="button"
             onClick={handleCopy}
-            className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-lg flex items-center space-x-1.5 transition border border-slate-700/80 shadow-sm"
+            className="cursor-pointer px-3 py-1.5 bg-[#0b1120] hover:bg-slate-800 text-slate-200 text-xs font-semibold rounded-lg flex items-center space-x-1.5 transition border border-slate-700/80 focus-visible:outline-2 focus-visible:outline-blue-500"
           >
             {copied ? (
               <>
                 <Check size={13} className="text-emerald-400" />
-                <span className="text-emerald-400">Copied to Clipboard</span>
+                <span className="text-emerald-300">Copied to Clipboard</span>
               </>
             ) : (
               <>
@@ -321,12 +321,15 @@ export default function CodeViewerModal({ submission, onClose }) {
         </div>
 
         {/* Code Body with VSCode Editor Feel & Line Numbers */}
-        <div className="flex-1 overflow-auto bg-[#0d1117] p-4 text-xs font-mono leading-relaxed select-text">
+        <div
+          className="flex-1 overflow-auto bg-[#0b1120] p-4 text-xs leading-relaxed select-text"
+          style={{ fontFamily: '"JetBrains Mono", ui-monospace, monospace' }}
+        >
           <div className="table w-full">
             {lines.map((lineText, idx) => (
-              <div key={idx} className="table-row hover:bg-slate-800/30 transition-colors">
+              <div key={idx} className="table-row hover:bg-blue-500/[0.06] transition-colors">
                 {/* Line number gutter */}
-                <div className="table-cell pr-4 text-right text-slate-600 select-none w-10 shrink-0 font-mono border-r border-slate-800/70">
+                <div className="table-cell pr-4 text-right text-slate-500 select-none w-10 shrink-0 font-mono arena-tabular border-r border-slate-800/80">
                   {idx + 1}
                 </div>
                 {/* Line content */}
@@ -339,14 +342,14 @@ export default function CodeViewerModal({ submission, onClose }) {
         </div>
 
         {/* Footer */}
-        <div className="bg-[#12121c] border-t border-slate-800 px-5 py-2.5 flex items-center justify-between text-[11px] font-mono text-slate-500 shrink-0">
+        <div className="bg-[#0b1120] border-t border-slate-800/90 px-5 py-2.5 flex items-center justify-between text-[11px] font-mono arena-tabular text-slate-400 shrink-0">
           <span>
             UTF-8 • {lines.length} lines • {code.length} characters
           </span>
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-md font-semibold transition"
+            className="cursor-pointer px-4 py-1.5 bg-[#192338] hover:bg-slate-700/80 border border-slate-700/70 text-slate-100 rounded-lg font-semibold transition focus-visible:outline-2 focus-visible:outline-blue-500"
           >
             Close Viewer
           </button>

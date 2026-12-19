@@ -12,6 +12,7 @@ const clientSendBufferSize = 64
 // Client represents a subscribed WebSocket participant inside one contest room.
 type Client struct {
 	roomID string
+	userID int64
 	conn   *Conn
 	send   chan []byte
 	hub    *StandingsHub
@@ -21,12 +22,26 @@ type Client struct {
 
 // NewClient wraps an upgraded WebSocket Conn and registers it in the hub room.
 func NewClient(hub *StandingsHub, roomID string, conn *Conn) *Client {
+	return NewClientWithUser(hub, roomID, conn, 0)
+}
+
+// NewClientWithUser wraps an upgraded WebSocket Conn associated with a specific user ID.
+func NewClientWithUser(hub *StandingsHub, roomID string, conn *Conn, userID int64) *Client {
 	return &Client{
 		roomID: roomID,
+		userID: userID,
 		conn:   conn,
 		send:   make(chan []byte, clientSendBufferSize),
 		hub:    hub,
 	}
+}
+
+// UserID returns the authenticated user ID associated with this WebSocket client.
+func (c *Client) UserID() int64 {
+	if c == nil {
+		return 0
+	}
+	return c.userID
 }
 
 func (c *Client) closeSend() {

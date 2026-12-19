@@ -1,9 +1,10 @@
 import React, { Suspense, lazy } from "react";
-import { createBrowserRouter, RouterProvider, Navigate } from "react-router-dom";
-import { AppProvider } from "./app/context/AppContext";
+import { createBrowserRouter, RouterProvider, Navigate, useLocation } from "react-router-dom";
+import { AppProvider, useApp } from "./app/context/AppContext";
 import MainLayout from "./app/layouts/MainLayout";
 
 // Lazy load all pages for optimal bundle and initial load speed
+const AuthPage = lazy(() => import("./app/pages/AuthPage"));
 const StudentDashboard = lazy(() => import("./app/pages/StudentDashboard"));
 const ProblemsPage = lazy(() => import("./app/pages/ProblemsPage"));
 const ProblemDetailPage = lazy(() => import("./app/pages/ProblemDetailPage"));
@@ -29,19 +30,90 @@ const LandingPage = lazy(() => import("./app/pages/LandingPage"));
 // Lightweight Fallback Loading Spinner
 function PageLoader() {
   return (
-    <div className="min-h-screen bg-gray-950 flex flex-col items-center justify-center space-y-4">
-      <div className="w-10 h-10 border-4 border-blue-500 border-t-transparent rounded-full animate-spin" />
-      <div className="text-xs uppercase font-mono text-gray-500 tracking-widest">
-        Loading CodeArena...
+    <div className="min-h-screen lum-shell lum-adapt flex flex-col items-center justify-center space-y-4">
+      <div className="relative w-12 h-12">
+        <div
+          className="absolute inset-0 rounded-full opacity-25 animate-ping"
+          style={{ background: "var(--lum-primary-glow)" }}
+        />
+        <div
+          className="w-12 h-12 rounded-full border-[3px] border-t-transparent animate-spin"
+          style={{ borderColor: "var(--lum-primary)", borderTopColor: "transparent" }}
+        />
+      </div>
+      <div
+        className="text-[11px] uppercase font-mono tracking-[0.22em]"
+        style={{ color: "var(--lum-ink-muted)" }}
+      >
+        Initializing Luminous Engine...
       </div>
     </div>
   );
 }
 
+export function RequireAuth({ children }) {
+  const { isAuthenticated, authChecked, authError, retryAuth, logout } = useApp();
+  const location = useLocation();
+
+  if (!authChecked) {
+    return <PageLoader />;
+  }
+  if (authError) {
+    return (
+      <div className="min-h-screen lum-shell lum-adapt flex items-center justify-center p-4">
+        <div className="lum-card-elevated max-w-md w-full p-7 space-y-4 text-center">
+          <div className="lum-display text-xl font-bold" style={{ color: "var(--lum-ink)" }}>
+            Unable to connect to CodeArena
+          </div>
+          <p className="text-xs leading-relaxed" style={{ color: "var(--lum-ink-muted)" }}>
+            {authError}
+          </p>
+          <div className="flex items-center justify-center gap-3 pt-1">
+            <button type="button" onClick={retryAuth} className="lum-btn-energy px-5 py-2.5 text-xs">
+              Retry
+            </button>
+            <button type="button" onClick={logout} className="lum-btn-secondary px-5 py-2.5 text-xs">
+              Go to Login
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+  if (!isAuthenticated) {
+    return <Navigate to="/login" replace state={{ from: location }} />;
+  }
+  return children || <MainLayout />;
+}
+
 const router = createBrowserRouter([
   {
     path: "/",
-    element: <Navigate to="/dashboard" replace />,
+    element: <Navigate to="/login" replace />,
+  },
+  {
+    path: "/login",
+    element: (
+      <Suspense fallback={<PageLoader />}>
+        <AuthPage initialMode="login" />
+      </Suspense>
+    ),
+  },
+  {
+    path: "/register",
+    element: (
+      <Suspense fallback={<PageLoader />}>
+        <AuthPage initialMode="register" />
+      </Suspense>
+    ),
+  },
+  {
+    path: "/signup",
+    element: (
+      <Suspense fallback={<PageLoader />}>
+        <AuthPage initialMode="register" />
+      </Suspense>
+    ),
   },
   {
     path: "/landing",
@@ -52,7 +124,7 @@ const router = createBrowserRouter([
     ),
   },
   {
-    element: <MainLayout />,
+    element: <RequireAuth />,
     children: [
       {
         path: "/dashboard",
@@ -91,6 +163,14 @@ const router = createBrowserRouter([
         element: (
           <Suspense fallback={<PageLoader />}>
             <ContestDetailPage />
+          </Suspense>
+        ),
+      },
+      {
+        path: "/contests/:contestId/problems/:id",
+        element: (
+          <Suspense fallback={<PageLoader />}>
+            <ProblemDetailPage />
           </Suspense>
         ),
       },

@@ -12,6 +12,8 @@ import (
 // RatingRankTitle maps a competitive rating to its Codeforces-style rank tier title.
 func RatingRankTitle(rating int) string {
 	switch {
+	case rating <= 0:
+		return "Unrated"
 	case rating >= 3000:
 		return "Legendary Grandmaster"
 	case rating >= 2600:

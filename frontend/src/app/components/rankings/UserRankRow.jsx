@@ -32,20 +32,17 @@ export default function UserRankRow({ user, rank, currentUser, showChange = true
 
   return (
     <tr
-      className={`border-b border-gray-700/50 hover:bg-gray-700/30 transition-colors ${isCurrentUser ? "bg-blue-500/10" : ""}`}
+      className={`border-b border-[#c5c8be]/40 hover:bg-[#e7e9e2] transition-colors ${isCurrentUser ? "bg-[#d9e7cd]/45" : ""}`}
     >
-      <td className="px-3 py-2.5 text-center">
-        {rank === 1 && <span className="text-yellow-400 font-bold">🥇 1</span>}
-        {rank === 2 && <span className="text-gray-300 font-bold">🥈 2</span>}
-        {rank === 3 && <span className="text-orange-400 font-bold">🥉 3</span>}
-        {rank > 3 && <span className="text-gray-400 text-sm">{rank}</span>}
+      <td className="px-3 py-3 text-center font-mono arena-tabular">
+        {rank === 1 && <span className="text-amber-800 font-bold">#1</span>}
+        {rank === 2 && <span className="text-[#444841] font-bold">#2</span>}
+        {rank === 3 && <span className="text-[#755754] font-bold">#3</span>}
+        {rank > 3 && <span className="text-[#656960] text-sm">{rank}</span>}
       </td>
-      <td className="px-3 py-2.5">
-        <div className="flex items-center gap-2">
-          <div
-            className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold text-white bg-gray-600`}
-            style={{ background: "linear-gradient(135deg, #374151, #4B5563)" }}
-          >
+      <td className="px-3 py-3">
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-full bg-white border border-[#c5c8be]/70 flex items-center justify-center text-xs font-semibold text-[#55624d] shrink-0">
             {(user.username || "?")[0].toUpperCase()}
           </div>
           <div>
@@ -56,22 +53,28 @@ export default function UserRankRow({ user, rank, currentUser, showChange = true
               {user.username}
             </Link>
             {isCurrentUser && (
-              <span className="ml-1.5 text-xs bg-blue-500/20 text-blue-400 border border-blue-500/30 px-1.5 py-0.5 rounded-full">
+              <span className="ml-1.5 text-[10px] font-mono bg-[#d9e7cd] text-[#2f3c29] border border-[#bdcbb2] px-2 py-0.5 rounded-full">
                 You
               </span>
             )}
-            <div className="text-xs text-gray-500">{getRankTitle(user.rating)}</div>
+            <div className="text-[11px] text-[#656960]">{getRankTitle(user.rating)}</div>
           </div>
         </div>
       </td>
-      <td className="px-3 py-2.5 text-sm">{user.country || "—"}</td>
-      <td className={`px-3 py-2.5 font-bold text-sm ${ratingClass}`}>{user.rating ?? "—"}</td>
-      <td className="px-3 py-2.5 text-sm text-gray-400">{user.maxRating ?? "—"}</td>
-      <td className="px-3 py-2.5 text-sm text-gray-300">
+      <td className="px-3 py-3 text-sm text-[#444841]">{user.country || "—"}</td>
+      <td className={`px-3 py-3 font-mono arena-tabular font-bold text-sm ${ratingClass}`}>
+        {user.rating ?? "—"}
+      </td>
+      <td className="px-3 py-3 font-mono arena-tabular text-sm text-[#656960]">
+        {user.maxRating ?? "—"}
+      </td>
+      <td className="px-3 py-3 font-mono arena-tabular text-sm text-[#191c18]">
         {user.problemsSolved?.toLocaleString() ?? "—"}
       </td>
-      <td className="px-3 py-2.5 text-sm text-gray-400">{user.contestsParticipated ?? "—"}</td>
-      {showChange && <td className="px-3 py-2.5">{changeEl}</td>}
+      <td className="px-3 py-3 font-mono arena-tabular text-sm text-[#656960]">
+        {user.contestsParticipated ?? "—"}
+      </td>
+      {showChange && <td className="px-3 py-3">{changeEl}</td>}
     </tr>
   );
 }

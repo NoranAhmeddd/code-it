@@ -1,4 +1,5 @@
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
+import api from "../services/api";
 import {
   LineChart,
   Line,
@@ -67,7 +68,6 @@ export default function AdminDashboard() {
     approveProblem,
     rejectProblem,
     submitProblem,
-    blogs,
     approveBlog,
     rejectBlog,
     submitBlog,
@@ -76,6 +76,35 @@ export default function AdminDashboard() {
     updateUserRole,
     currentUser,
   } = useApp();
+
+  const [blogs, setBlogs] = useState([]);
+  const [blogsLoading, setBlogsLoading] = useState(true);
+  const [blogsError, setBlogsError] = useState("");
+  const [blogActionBusyId, setBlogActionBusyId] = useState(null);
+
+  const loadAdminBlogs = useCallback(async (signal) => {
+    setBlogsLoading(true);
+    setBlogsError("");
+    try {
+      const res = await api.getBlogs({ limit: 100 }, { signal });
+      if (!signal?.aborted) {
+        setBlogs(res.items || []);
+      }
+    } catch (err) {
+      if (err?.name === "AbortError" || signal?.aborted) return;
+      setBlogsError(err.message || "Failed to load blogs.");
+    } finally {
+      if (!signal?.aborted) {
+        setBlogsLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadAdminBlogs(controller.signal);
+    return () => controller.abort();
+  }, [loadAdminBlogs]);
 
   const [activeTab, setActiveTab] = useState("overview"); // 'overview' | 'divs' | 'problems' | 'blogs' | 'users'
   const [toast, setToast] = useState(null);
@@ -181,37 +210,55 @@ export default function AdminDashboard() {
   };
 
   // Blog Handlers
-  const handleApproveBlog = (id, title) => {
-    approveBlog(id);
-    showToast(`Blog "${title}" approved! It is now live in public Blogs & Home.`);
+  const handleApproveBlog = async (id, title) => {
+    setBlogActionBusyId(id);
+    try {
+      await api.updateBlogStatus(id, "approved");
+      setBlogs((prev) => prev.map((b) => (b.id === id ? { ...b, status: "approved" } : b)));
+      approveBlog(id);
+      showToast(`Blog "${title}" approved! It is now live in public Blogs & Home.`);
+    } catch (err) {
+      showToast(err.message || `Failed to approve "${title}".`);
+    } finally {
+      setBlogActionBusyId(null);
+    }
   };
 
-  const handleRejectBlog = (id, title) => {
-    rejectBlog(id);
-    showToast(`Blog "${title}" rejected.`);
+  const handleRejectBlog = async (id, title) => {
+    setBlogActionBusyId(id);
+    try {
+      await api.updateBlogStatus(id, "rejected");
+      setBlogs((prev) => prev.map((b) => (b.id === id ? { ...b, status: "rejected" } : b)));
+      rejectBlog(id);
+      showToast(`Blog "${title}" rejected.`);
+    } catch (err) {
+      showToast(err.message || `Failed to reject "${title}".`);
+    } finally {
+      setBlogActionBusyId(null);
+    }
   };
 
-  const handleCreateDirectBlog = (e) => {
+  const handleCreateDirectBlog = async (e) => {
     e.preventDefault();
     if (!newBlogTitle.trim() || !newBlogContent.trim()) return;
-    submitBlog({
-      id: `blog-${Date.now()}`,
-      title: newBlogTitle.trim(),
-      category: newBlogCategory,
-      author: "admin",
-      authorRating: 3000,
-      date: "Today",
-      summary: newBlogContent.slice(0, 140) + "...",
-      content: newBlogContent,
-      tags: ["announcement", "official"],
-      status: "approved",
-      commentsCount: 0,
-      comments: [],
-    });
-    showToast(`Official Announcement "${newBlogTitle}" published!`);
-    setShowAddBlogModal(false);
-    setNewBlogTitle("");
-    setNewBlogContent("");
+    try {
+      const created = await api.createBlog({
+        title: newBlogTitle.trim(),
+        category: newBlogCategory,
+        summary: newBlogContent.slice(0, 140),
+        content: newBlogContent,
+        tags: ["announcement", "official"],
+        status: "approved",
+      });
+      setBlogs((prev) => [created, ...prev]);
+      submitBlog(created);
+      showToast(`Official Announcement "${newBlogTitle}" published!`);
+      setShowAddBlogModal(false);
+      setNewBlogTitle("");
+      setNewBlogContent("");
+    } catch (err) {
+      showToast(err.message || "Failed to publish blog.");
+    }
   };
 
   // Pending counts
@@ -241,22 +288,22 @@ export default function AdminDashboard() {
       )}
 
       {/* Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-gray-800 pb-4">
+      <div className="flex flex-col sm:flex-row items-start sm:items-end justify-between gap-4 border-b border-slate-800/80 pb-5">
         <div>
-          <div className="flex items-center space-x-2 text-xs font-mono text-red-400 font-semibold uppercase">
-            <span className="w-2 h-2 rounded-full bg-red-400 animate-pulse"></span>
+          <div className="flex items-center space-x-2 text-[11px] font-mono text-rose-400 font-semibold uppercase tracking-wider">
+            <span className="w-2 h-2 rounded-full bg-rose-400 animate-pulse"></span>
             <span>Platform Administration &amp; Moderation Console</span>
           </div>
-          <h1 className="text-2xl font-black text-white tracking-tight mt-0.5">
+          <h1 className="arena-display text-2xl sm:text-3xl font-bold text-slate-50 mt-1">
             Admin Master Dashboard
           </h1>
-          <p className="text-xs text-gray-400">
+          <p className="text-xs text-slate-400 mt-0.5">
             Review user-contributed Divs, problems, blog submissions, and manage system operations.
           </p>
         </div>
 
         {/* Navigation Tabs */}
-        <div className="flex items-center bg-gray-800/80 border border-gray-700/80 p-1 rounded-xl text-xs font-mono">
+        <div className="flex flex-wrap items-center gap-1 bg-[#121a2b] border border-slate-800 p-1 rounded-xl text-xs font-medium">
           {[
             { id: "overview", label: "Overview" },
             { id: "divs", label: `Divs (${pendingDivs.length} Pending)` },
@@ -265,12 +312,13 @@ export default function AdminDashboard() {
             { id: "users", label: "Users" },
           ].map((tab) => (
             <button
+              type="button"
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className={`px-3 py-1.5 rounded-lg transition font-semibold ${
+              className={`cursor-pointer px-3 py-1.5 rounded-lg transition font-semibold arena-tabular ${
                 activeTab === tab.id
-                  ? "bg-blue-600 text-white font-bold shadow-sm"
-                  : "text-gray-400 hover:text-white"
+                  ? "bg-blue-600 text-white shadow-sm"
+                  : "text-slate-400 hover:text-slate-100"
               }`}
             >
               {tab.label}
@@ -285,37 +333,55 @@ export default function AdminDashboard() {
       {activeTab === "overview" && (
         <div className="space-y-6">
           {/* Top Stats Cards */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-            <div className="bg-gray-800 rounded-xl p-4 border border-gray-700 space-y-1">
-              <p className="text-gray-400 text-xs uppercase font-mono">Total Users</p>
-              <p className="text-xl font-bold font-mono text-blue-400">5,847</p>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
+            <div className="cp-card p-4 space-y-1">
+              <p className="text-slate-400 text-[11px] uppercase tracking-wider font-mono">
+                Total Users
+              </p>
+              <p className="arena-display arena-tabular text-xl font-bold text-blue-400">5,847</p>
             </div>
-            <div className="bg-gray-800 rounded-xl p-4 border border-gray-700 space-y-1">
-              <p className="text-gray-400 text-xs uppercase font-mono">Problemset</p>
-              <p className="text-xl font-bold font-mono text-purple-400">1,247</p>
+            <div className="cp-card p-4 space-y-1">
+              <p className="text-slate-400 text-[11px] uppercase tracking-wider font-mono">
+                Problemset
+              </p>
+              <p className="arena-display arena-tabular text-xl font-bold text-purple-300">1,247</p>
             </div>
-            <div className="bg-gray-800 rounded-xl p-4 border border-gray-700 space-y-1">
-              <p className="text-gray-400 text-xs uppercase font-mono">Submissions</p>
-              <p className="text-xl font-bold font-mono text-emerald-400">847,293</p>
+            <div className="cp-card p-4 space-y-1">
+              <p className="text-slate-400 text-[11px] uppercase tracking-wider font-mono">
+                Submissions
+              </p>
+              <p className="arena-display arena-tabular text-xl font-bold text-emerald-400">
+                847,293
+              </p>
             </div>
-            <div className="bg-gray-800 rounded-xl p-4 border border-gray-700 space-y-1">
-              <p className="text-gray-400 text-xs uppercase font-mono">Pending Divs</p>
-              <p className="text-xl font-bold font-mono text-amber-400">{pendingDivs.length}</p>
+            <div className="cp-card p-4 space-y-1">
+              <p className="text-slate-400 text-[11px] uppercase tracking-wider font-mono">
+                Pending Divs
+              </p>
+              <p className="arena-display arena-tabular text-xl font-bold text-amber-400">
+                {pendingDivs.length}
+              </p>
             </div>
-            <div className="bg-gray-800 rounded-xl p-4 border border-gray-700 space-y-1">
-              <p className="text-gray-400 text-xs uppercase font-mono">Pending Blogs</p>
-              <p className="text-xl font-bold font-mono text-rose-400">{pendingBlogs.length}</p>
+            <div className="cp-card p-4 space-y-1">
+              <p className="text-slate-400 text-[11px] uppercase tracking-wider font-mono">
+                Pending Blogs
+              </p>
+              <p className="arena-display arena-tabular text-xl font-bold text-rose-400">
+                {pendingBlogs.length}
+              </p>
             </div>
-            <div className="bg-gray-800 rounded-xl p-4 border border-gray-700 space-y-1">
-              <p className="text-gray-400 text-xs uppercase font-mono">Judge Cluster</p>
-              <p className="text-xl font-bold font-mono text-emerald-400">Online ✓</p>
+            <div className="cp-card p-4 space-y-1">
+              <p className="text-slate-400 text-[11px] uppercase tracking-wider font-mono">
+                Judge Cluster
+              </p>
+              <p className="arena-display text-xl font-bold text-emerald-400">Online ✓</p>
             </div>
           </div>
 
           {/* Charts */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <div className="bg-gray-800 rounded-xl border border-gray-700 p-5 space-y-4">
-              <h2 className="text-sm font-semibold uppercase tracking-wider text-gray-300 font-mono">
+            <div className="cp-card p-5 space-y-4">
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-300 font-mono">
                 User Registrations (Last 12 Months)
               </h2>
               <ResponsiveContainer width="100%" height={220}>
@@ -323,13 +389,13 @@ export default function AdminDashboard() {
                   data={userGrowthData}
                   margin={{ top: 0, right: 10, left: -20, bottom: 0 }}
                 >
-                  <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
-                  <XAxis dataKey="month" tick={{ fill: "#9CA3AF", fontSize: 10 }} />
-                  <YAxis tick={{ fill: "#9CA3AF", fontSize: 10 }} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.14)" />
+                  <XAxis dataKey="month" tick={{ fill: "#94A3B8", fontSize: 10 }} />
+                  <YAxis tick={{ fill: "#94A3B8", fontSize: 10 }} />
                   <Tooltip
                     contentStyle={{
-                      backgroundColor: "#1F2937",
-                      border: "1px solid #374151",
+                      backgroundColor: "#192338",
+                      border: "1px solid rgba(148,163,184,0.22)",
                       borderRadius: "8px",
                     }}
                   />

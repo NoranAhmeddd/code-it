@@ -1,10 +1,10 @@
 import React from "react";
 import { useApp } from "../context/AppContext";
-import { Trophy, GraduationCap, Sparkles } from "lucide-react";
+import { Trophy, GraduationCap, Sun, Moon, Zap, Droplets } from "lucide-react";
 import { useNavigate } from "@/app/router-compat";
 
 export default function PlatformSwitchBar() {
-  const { platformMode, setPlatformMode, userRole, setRole, currentUser } = useApp();
+  const { platformMode, setPlatformMode, currentUser, theme, toggleTheme } = useApp();
   const navigate = useNavigate();
 
   const handleModeSwitch = (mode) => {
@@ -17,87 +17,109 @@ export default function PlatformSwitchBar() {
   };
 
   const isCP = platformMode === "competitive";
+  const isBlack = theme === "black";
 
   return (
     <div
-      className={`w-full text-xs select-none transition-colors duration-200 border-b ${
-        isCP
-          ? "arena-glass text-slate-200 border-transparent"
-          : "bg-[#1e1b4b] text-indigo-100 border-[#312e81]"
-      }`}
+      className="w-full text-xs select-none relative z-50"
+      style={{
+        backgroundColor: "var(--lum-surface-low)",
+        borderBottom: "1px solid var(--lum-ghost-border)",
+        color: "var(--lum-ink-muted)",
+      }}
     >
-      <div className="max-w-7xl mx-auto px-4 py-2 flex items-center justify-between gap-2 sm:gap-3">
-        {/* Left: Indicator */}
-        <div className="hidden md:flex items-center space-x-2.5">
-          <div className="flex items-center space-x-1.5 font-mono text-[11px] opacity-75 uppercase tracking-wider">
-            <span>Environment:</span>
-          </div>
-          <span className="font-bold flex items-center gap-1.5 text-xs">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 flex items-center justify-between gap-3">
+        {/* Left: Live Flow Indicator */}
+        <div className="hidden md:flex items-center gap-2.5">
+          <span
+            className={`lum-chip ${isCP ? "lum-chip-energy" : "lum-chip-water"} font-mono text-[10px] uppercase tracking-wider`}
+          >
+            <span
+              className="w-1.5 h-1.5 rounded-full lum-live-dot"
+              style={{
+                backgroundColor: isCP ? "var(--lum-primary-glow)" : "var(--lum-secondary-glow)",
+              }}
+            />
             {isCP ? (
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-400 border border-blue-500/20 font-mono">
-                <span className="w-1.5 h-1.5 rounded-full bg-blue-400 animate-pulse mr-1.5"></span>
-                Competitive Judge Arena
-              </span>
+              <>
+                <Zap size={11} />
+                <span>Energy · Competitive Arena</span>
+              </>
             ) : (
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-mono">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 mr-1.5"></span>
-                Academic Learning LMS
-              </span>
+              <>
+                <Droplets size={11} />
+                <span>Water · Academic LMS</span>
+              </>
             )}
           </span>
         </div>
 
-        {/* Center: The Sleek Toggle Pills */}
-        <div className="flex items-center bg-slate-900/80 p-1 rounded-lg border border-slate-700/60 shadow-inner">
+        {/* Center: Mode Switcher Pill */}
+        <div
+          className="flex items-center p-1 rounded-full gap-1"
+          style={{ backgroundColor: "var(--lum-surface-container)" }}
+        >
           <button
+            type="button"
             onClick={() => handleModeSwitch("competitive")}
-            className={`flex items-center space-x-2 px-3.5 py-1.5 rounded-md font-semibold text-xs transition-all ${
-              isCP
-                ? "bg-blue-600 text-white shadow-md shadow-blue-500/25"
-                : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/60"
+            className={`cursor-pointer flex items-center gap-1.5 px-3.5 py-1.5 rounded-full font-semibold text-xs transition-all ${
+              isCP ? "lum-btn-energy !rounded-full shadow-sm" : "hover:opacity-90"
             }`}
+            style={!isCP ? { color: "var(--lum-ink-muted)" } : undefined}
           >
-            <Trophy size={14} />
+            <Trophy size={13} />
             <span>
               <span className="hidden sm:inline">Competitive </span>Arena
             </span>
           </button>
 
           <button
+            type="button"
             onClick={() => handleModeSwitch("education")}
-            className={`flex items-center space-x-2 px-3.5 py-1.5 rounded-md font-semibold text-xs transition-all ${
-              !isCP
-                ? "bg-indigo-600 text-white shadow-md shadow-indigo-500/25"
-                : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/60"
+            className={`cursor-pointer flex items-center gap-1.5 px-3.5 py-1.5 rounded-full font-semibold text-xs transition-all ${
+              !isCP ? "lum-btn-water !rounded-full shadow-sm" : "hover:opacity-90"
             }`}
+            style={isCP ? { color: "var(--lum-ink-muted)" } : undefined}
           >
-            <GraduationCap size={15} />
+            <GraduationCap size={14} />
             <span>
               <span className="hidden sm:inline">Education </span>LMS
             </span>
           </button>
         </div>
 
-        {/* Right: Quick Role Selector */}
-        <div className="flex items-center space-x-2 text-[11px]">
-          <span className="text-slate-400 hidden sm:inline">Role:</span>
-          {["student", "teacher", "admin"].map((r) => (
-            <button
-              key={r}
-              onClick={() => setRole(r)}
-              className={`px-2 sm:px-2.5 py-1 rounded-md capitalize font-medium transition ${
-                userRole === r
-                  ? "bg-slate-700 text-white font-bold ring-1 ring-slate-500"
-                  : "text-slate-400 hover:text-slate-200 hover:bg-slate-800"
-              }`}
-            >
-              {r}
-            </button>
-          ))}
-          <span className="text-slate-600 hidden lg:inline">|</span>
-          <span className="text-slate-300 font-mono hidden lg:inline">
+        {/* Right: Black/Light Theme Toggle + Handle */}
+        <div className="flex items-center gap-2.5">
+          <span
+            className="font-mono text-[11px] hidden lg:inline"
+            style={{ color: "var(--lum-ink-muted)" }}
+          >
             @{currentUser?.username}
           </span>
+          <button
+            type="button"
+            onClick={toggleTheme}
+            title={isBlack ? "Switch to Light Mode" : "Switch to Black Mode"}
+            aria-label={isBlack ? "Switch to Light Mode" : "Switch to Black Mode"}
+            className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-semibold transition-all"
+            style={{
+              backgroundColor: "var(--lum-surface-container)",
+              color: "var(--lum-ink)",
+              border: "1px solid var(--lum-ghost-border)",
+            }}
+          >
+            {isBlack ? (
+              <>
+                <Sun size={13} style={{ color: "#fbbf24" }} />
+                <span className="hidden sm:inline">Light</span>
+              </>
+            ) : (
+              <>
+                <Moon size={13} style={{ color: "var(--lum-secondary)" }} />
+                <span className="hidden sm:inline">Black</span>
+              </>
+            )}
+          </button>
         </div>
       </div>
     </div>

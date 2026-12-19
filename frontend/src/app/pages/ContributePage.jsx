@@ -143,30 +143,31 @@ export default function ContributePage() {
   );
 
   return (
-    <div className="max-w-6xl mx-auto px-4 py-8 space-y-6">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8 space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-slate-800 pb-4">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-slate-800/80 pb-5">
         <div>
-          <div className="flex items-center space-x-2 text-xs font-mono text-blue-400 font-semibold uppercase">
-            <Sparkles size={14} />
+          <div className="flex items-center space-x-2 text-[11px] font-mono text-blue-400 font-semibold uppercase tracking-wider">
+            <Sparkles size={13} />
             <span>Problemset &amp; Contest Authoring Hub</span>
           </div>
-          <h1 className="text-2xl font-black text-white tracking-tight mt-0.5">
+          <h1 className="arena-display text-2xl sm:text-3xl font-bold text-slate-50 mt-1">
             Contribution Portal
           </h1>
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-slate-400 mt-0.5">
             Contribute original algorithmic problems or organize a new contest Division. All
             contributions are reviewed by Platform Admins.
           </p>
         </div>
 
-        <div className="flex items-center space-x-1.5 bg-slate-900 border border-slate-800 p-1 rounded-xl text-xs font-mono">
+        <div className="flex items-center space-x-1 bg-[#121a2b] border border-slate-800 p-1 rounded-xl text-xs font-medium">
           <button
+            type="button"
             onClick={() => setActiveTab("problem")}
-            className={`px-3.5 py-1.5 rounded-lg transition flex items-center space-x-1.5 ${
+            className={`cursor-pointer px-3.5 py-1.5 rounded-lg transition flex items-center space-x-1.5 ${
               activeTab === "problem"
-                ? "bg-blue-600 text-white font-bold"
-                : "text-slate-400 hover:text-white"
+                ? "bg-blue-600 text-white font-semibold shadow-sm"
+                : "text-slate-400 hover:text-slate-100"
             }`}
           >
             <Code2 size={14} />
@@ -174,11 +175,12 @@ export default function ContributePage() {
           </button>
 
           <button
+            type="button"
             onClick={() => setActiveTab("div")}
-            className={`px-3.5 py-1.5 rounded-lg transition flex items-center space-x-1.5 ${
+            className={`cursor-pointer px-3.5 py-1.5 rounded-lg transition flex items-center space-x-1.5 ${
               activeTab === "div"
-                ? "bg-amber-600 text-white font-bold"
-                : "text-slate-400 hover:text-white"
+                ? "bg-amber-600 text-white font-semibold shadow-sm"
+                : "text-slate-400 hover:text-slate-100"
             }`}
           >
             <Trophy size={14} />
@@ -186,15 +188,18 @@ export default function ContributePage() {
           </button>
 
           <button
+            type="button"
             onClick={() => setActiveTab("history")}
-            className={`px-3.5 py-1.5 rounded-lg transition flex items-center space-x-1.5 ${
+            className={`cursor-pointer px-3.5 py-1.5 rounded-lg transition flex items-center space-x-1.5 ${
               activeTab === "history"
-                ? "bg-purple-600 text-white font-bold"
-                : "text-slate-400 hover:text-white"
+                ? "bg-purple-600 text-white font-semibold shadow-sm"
+                : "text-slate-400 hover:text-slate-100"
             }`}
           >
             <Layers size={14} />
-            <span>My Submissions ({myProblems.length + myDivs.length})</span>
+            <span className="arena-tabular">
+              My Submissions ({myProblems.length + myDivs.length})
+            </span>
           </button>
         </div>
       </div>
