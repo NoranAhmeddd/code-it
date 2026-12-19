@@ -380,10 +380,7 @@ export const api = {
 
   async getContestStandings(id, options = {}) {
     try {
-      const data = await requestJSON(
-        `/api/contests/${encodeURIComponent(id)}/standings`,
-        options,
-      );
+      const data = await requestJSON(`/api/contests/${encodeURIComponent(id)}/standings`, options);
       return {
         contestId: data?.contest_id,
         contestCode: data?.contest_code || "",
@@ -391,9 +388,7 @@ export const api = {
         scoringType: data?.scoring_type || "ICPC",
         sequence: data?.sequence ?? 0,
         updatedAt: data?.updated_at || "",
-        standings: Array.isArray(data?.standings)
-          ? data.standings.map(mapBackendStandingRow)
-          : [],
+        standings: Array.isArray(data?.standings) ? data.standings.map(mapBackendStandingRow) : [],
       };
     } catch (err) {
       if (err.status === 404) return null;

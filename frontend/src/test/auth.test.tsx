@@ -207,7 +207,8 @@ describe("Frontend authentication pages and route protection", () => {
       }
       if (url === "/api/auth/resend-verification" && init?.method === "POST") {
         return jsonResponse({
-          message: "If an unverified account exists for that email, a verification link has been sent.",
+          message:
+            "If an unverified account exists for that email, a verification link has been sent.",
         });
       }
       return jsonResponse({});
@@ -236,9 +237,7 @@ describe("Frontend authentication pages and route protection", () => {
     ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /Resend verification email/i }));
-    expect(
-      await screen.findByText(/a verification link has been sent/i),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/a verification link has been sent/i)).toBeInTheDocument();
 
     verified = true;
     fireEvent.click(screen.getByRole("button", { name: /^Log In$/i }));
