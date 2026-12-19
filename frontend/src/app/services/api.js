@@ -53,7 +53,7 @@ async function requestJSON(path, { method = "GET", body, headers = {}, token, si
     requestHeaders.Authorization = `Bearer ${authToken}`;
   }
 
-const response = await fetch(`${API_BASE_URL}${path}`, {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
     method,
     headers: requestHeaders,
     body: body !== undefined ? (typeof body === "string" ? body : JSON.stringify(body)) : undefined,
