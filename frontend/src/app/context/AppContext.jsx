@@ -1,4 +1,5 @@
-import { createContext, useContext, useReducer, useEffect } from "react";
+import { createContext, useContext, useReducer, useEffect, useCallback } from "react";
+import api, { clearAuthToken, getAuthToken, setAuthToken } from "../services/api";
 import mockData, {
   users as initialUsers,
   problems as initialProblems,
@@ -85,8 +86,13 @@ const savedPlatformMode =
     ? localStorage.getItem("cp_platform_mode") || "competitive"
     : "competitive";
 
+const initialAuthToken = getAuthToken();
+
 const initialState = {
   platformMode: savedPlatformMode, // 'competitive' | 'education'
+  authToken: initialAuthToken,
+  isAuthenticated: false,
+  authChecked: !initialAuthToken,
   currentUser: MOCK_STUDENT,
   userRole: "student",
   sidebarOpen: true,
@@ -322,6 +328,34 @@ function appReducer(state, action) {
       return { ...state, notifications: action.payload };
     case "ADD_NOTIFICATION":
       return { ...state, notifications: [action.payload, ...state.notifications] };
+    case "AUTH_SUCCESS": {
+      const { token, user } = action.payload;
+      const mappedRole =
+        String(user?.role || "").trim().toLowerCase() === "admin" ? "admin" : "student";
+      return {
+        ...state,
+        authToken: token,
+        isAuthenticated: true,
+        authChecked: true,
+        userRole: mappedRole,
+        currentUser: {
+          ...state.currentUser,
+          ...user,
+        },
+      };
+    }
+    case "AUTH_LOGOUT":
+      return {
+        ...state,
+        authToken: "",
+        isAuthenticated: false,
+        authChecked: true,
+      };
+    case "AUTH_CHECKED":
+      return {
+        ...state,
+        authChecked: true,
+      };
     default:
       return state;
   }
@@ -331,6 +365,49 @@ const AppContext = createContext(null);
 
 export function AppProvider({ children }) {
   const [state, dispatch] = useReducer(appReducer, initialState);
+
+  const loginSuccess = useCallback((authResult) => {
+    const token = authResult?.token || "";
+    const user = authResult?.user || null;
+    if (!token || !user) return;
+    setAuthToken(token);
+    dispatch({ type: "AUTH_SUCCESS", payload: { token, user } });
+  }, []);
+
+  const logout = useCallback(() => {
+    clearAuthToken();
+    dispatch({ type: "AUTH_LOGOUT" });
+  }, []);
+
+  useEffect(() => {
+    const token = getAuthToken();
+    if (!token) {
+      dispatch({ type: "AUTH_CHECKED" });
+      return;
+    }
+
+    const controller = new AbortController();
+    api
+      .getCurrentUser({ token, signal: controller.signal })
+      .then((user) => {
+        if (controller.signal.aborted) return;
+        if (!user) {
+          clearAuthToken();
+          dispatch({ type: "AUTH_LOGOUT" });
+          return;
+        }
+        dispatch({ type: "AUTH_SUCCESS", payload: { token, user } });
+      })
+      .catch((err) => {
+        if (controller.signal.aborted || err?.name === "AbortError") return;
+        if (err?.status === 401 || err?.status === 403) {
+          clearAuthToken();
+        }
+        dispatch({ type: "AUTH_LOGOUT" });
+      });
+
+    return () => controller.abort();
+  }, []);
 
   const setPlatformMode = (mode) => dispatch({ type: "SET_PLATFORM_MODE", payload: mode });
   const setRole = (role) => dispatch({ type: "SET_ROLE", payload: role });
@@ -380,6 +457,8 @@ export function AppProvider({ children }) {
 
   const value = {
     ...state,
+    loginSuccess,
+    logout,
     setPlatformMode,
     setRole,
     updateProfile,

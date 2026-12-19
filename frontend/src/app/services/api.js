@@ -5,17 +5,58 @@ const { contests, contestStandings, courses, lessons, assignments, users } = moc
 const delay = (ms = 150) => new Promise((res) => setTimeout(res, ms));
 
 const API_BASE_URL = (import.meta?.env?.VITE_API_BASE_URL || "").replace(/\/$/, "");
+const WS_BASE_URL = (
+  import.meta?.env?.VITE_WS_BASE_URL ||
+  (API_BASE_URL ? API_BASE_URL.replace(/^http/i, "ws") : "ws://localhost:8080")
+).replace(/\/$/, "");
 
-async function requestJSON(path, { signal, method = "GET", body, headers } = {}) {
-  const reqHeaders = {
+export function buildContestWebSocketURL(contestId, ticket) {
+  return `${WS_BASE_URL}/api/ws/contests/${encodeURIComponent(contestId)}?ticket=${encodeURIComponent(ticket)}`;
+}
+
+export const AUTH_TOKEN_KEY = "codearena_token";
+
+export function getAuthToken() {
+  if (typeof window === "undefined") return "";
+  return (
+    localStorage.getItem(AUTH_TOKEN_KEY) ||
+    localStorage.getItem("auth_token") ||
+    localStorage.getItem("token") ||
+    ""
+  );
+}
+
+export function setAuthToken(token) {
+  if (typeof window === "undefined") return;
+  if (token) {
+    localStorage.setItem(AUTH_TOKEN_KEY, token);
+  }
+}
+
+export function clearAuthToken() {
+  if (typeof window === "undefined") return;
+  localStorage.removeItem(AUTH_TOKEN_KEY);
+  localStorage.removeItem("auth_token");
+  localStorage.removeItem("token");
+}
+
+async function requestJSON(path, { method = "GET", body, headers = {}, token, signal } = {}) {
+  const authToken = token ?? getAuthToken();
+  const requestHeaders = {
     Accept: "application/json",
-    ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
     ...headers,
   };
+  if (body !== undefined && !requestHeaders["Content-Type"]) {
+    requestHeaders["Content-Type"] = "application/json";
+  }
+  if (authToken && !requestHeaders.Authorization) {
+    requestHeaders.Authorization = `Bearer ${authToken}`;
+  }
+
   const response = await fetch(`${API_BASE_URL}${path}`, {
     method,
-    headers: reqHeaders,
-    body,
+    headers: requestHeaders,
+    body: body !== undefined ? (typeof body === "string" ? body : JSON.stringify(body)) : undefined,
     signal,
   });
 
@@ -110,6 +151,88 @@ export function mapBackendLeaderboardUser(u) {
     globalRank: u.global_rank ?? 0,
     problemsSolved: u.problems_solved ?? 0,
     contestsParticipated: u.contests_participated ?? 0,
+  };
+}
+
+export function mapBackendContest(c) {
+  const durationMinutes = c.duration_minutes ?? 0;
+  return {
+    id: c.contest_code || String(c.contest_id),
+    contestId: c.contest_id,
+    contestCode: c.contest_code || "",
+    name: c.contest_name || "",
+    description: c.description || "",
+    type: c.contest_type || "",
+    startTime: c.start_time,
+    endTime: c.end_time,
+    durationMinutes,
+    duration: durationMinutes * 60 * 1000,
+    isRated: Boolean(c.is_rated),
+    scoringType: c.scoring_type || "ICPC",
+    reviewStatus: c.review_status || "approved",
+    status: c.status || "upcoming",
+    author: c.author || "",
+    authorRating: c.author_rating ?? 0,
+    createdAt: c.created_at || null,
+    participantCount: c.participant_count ?? 0,
+    problems: Array.isArray(c.problems) ? c.problems : [],
+    registered: Boolean(c.registered),
+    yourRank: c.your_rank ?? null,
+    ratingChange: c.rating_change ?? null,
+  };
+}
+
+export function mapBackendContestProblem(p) {
+  return {
+    problemId: p.problem_id,
+    id: p.problem_code || String(p.problem_id),
+    problemCode: p.problem_code || "",
+    label: p.label || "",
+    title: p.title || "",
+    displayOrder: p.display_order ?? 0,
+    score: p.max_score ?? 500,
+    timeLimitMs: p.time_limit_ms ?? 2000,
+    memoryLimitMs: p.memory_limit_mb ?? 256,
+    solvedCount: p.solved_count ?? 0,
+  };
+}
+
+export function mapBackendStandingRow(row) {
+  return {
+    rank: row.rank ?? 0,
+    userId: row.user_id,
+    username: row.username,
+    country: row.country_code || "",
+    rating: row.rating ?? 0,
+    solved: row.solved ?? 0,
+    penalty: row.penalty ?? 0,
+    totalScore: row.total_score ?? 0,
+    problemResults: row.problem_results || {},
+  };
+}
+
+export function mapBackendParticipant(p) {
+  return {
+    userId: p.user_id,
+    username: p.username,
+    rating: p.rating ?? 0,
+    registeredAt: p.registered_at || "",
+  };
+}
+
+export function mapBackendAuthUser(u) {
+  if (!u) return null;
+  return {
+    id: String(u.user_id),
+    userId: u.user_id,
+    username: u.username,
+    displayName: u.display_name || u.username,
+    email: u.email || "",
+    role: u.role || "User",
+    isActive: u.is_active ?? true,
+    isEmailVerified: u.is_email_verified ?? false,
+    rating: u.rating ?? 1500,
+    maxRating: u.max_rating ?? 1500,
   };
 }
 
@@ -229,15 +352,86 @@ export const api = {
     return Array.isArray(data?.items) ? data.items : [];
   },
 
-  async getContests(status) {
-    await delay(150);
-    return status ? contests.filter((c) => c.status === status) : contests;
+  async getContests(filtersOrStatus, options = {}) {
+    const filters =
+      typeof filtersOrStatus === "string"
+        ? { status: filtersOrStatus }
+        : filtersOrStatus && typeof filtersOrStatus === "object"
+          ? filtersOrStatus
+          : {};
+    const params = new URLSearchParams();
+    if (filters.user || filters.username) {
+      params.set("user", filters.user || filters.username);
+    }
+    if (filters.includeAll) {
+      params.set("include_all", "true");
+    }
+    const qs = params.toString();
+    const data = await requestJSON(`/api/contests${qs ? `?${qs}` : ""}`, options);
+    const items = Array.isArray(data?.items) ? data.items.map(mapBackendContest) : [];
+    return filters.status ? items.filter((c) => c.status === filters.status) : items;
   },
 
-  async getContest(id) {
-    await delay(150);
-    const c = contests.find((item) => item.id === id);
-    return c ? { ...c, standings: contestStandings } : null;
+  async getContest(id, options = {}) {
+    const opts =
+      typeof options === "string"
+        ? { user: options }
+        : options && typeof options === "object"
+          ? options
+          : {};
+    const params = new URLSearchParams();
+    if (opts.user || opts.username) {
+      params.set("user", opts.user || opts.username);
+    }
+    const qs = params.toString();
+
+    try {
+      const data = await requestJSON(
+        `/api/contests/${encodeURIComponent(id)}${qs ? `?${qs}` : ""}`,
+        { signal: opts.signal, token: opts.token },
+      );
+      if (!data?.contest) return null;
+      return {
+        ...mapBackendContest(data.contest),
+        problems: Array.isArray(data.problems) ? data.problems.map(mapBackendContestProblem) : [],
+        standings: Array.isArray(data.standings) ? data.standings.map(mapBackendStandingRow) : [],
+        submissions: Array.isArray(data.submissions) ? data.submissions : [],
+      };
+    } catch (err) {
+      if (err.status === 404) return null;
+      throw err;
+    }
+  },
+
+  async getContestStandings(id, options = {}) {
+    try {
+      const data = await requestJSON(`/api/contests/${encodeURIComponent(id)}/standings`, options);
+      return {
+        contestId: data?.contest_id,
+        contestCode: data?.contest_code || "",
+        contestName: data?.contest_name || "",
+        scoringType: data?.scoring_type || "ICPC",
+        sequence: data?.sequence ?? 0,
+        updatedAt: data?.updated_at || "",
+        standings: Array.isArray(data?.standings) ? data.standings.map(mapBackendStandingRow) : [],
+      };
+    } catch (err) {
+      if (err.status === 404) return null;
+      throw err;
+    }
+  },
+
+  async getContestParticipants(id, options = {}) {
+    try {
+      const data = await requestJSON(
+        `/api/contests/${encodeURIComponent(id)}/participants`,
+        options,
+      );
+      return Array.isArray(data?.items) ? data.items.map(mapBackendParticipant) : [];
+    } catch (err) {
+      if (err.status === 404) return null;
+      throw err;
+    }
   },
 
   async getCourses(filters = {}) {
@@ -476,9 +670,82 @@ export const api = {
     return { success: true, courseId, message: "Enrolled successfully" };
   },
 
-  async registerContest(contestId) {
-    await delay(200);
-    return { success: true, contestId, message: "Registered successfully" };
+  async registerContest(contestId, options = {}) {
+    return requestJSON(`/api/contests/${encodeURIComponent(contestId)}/register`, {
+      method: "POST",
+      token: options.token,
+      signal: options.signal,
+    });
+  },
+
+  async unregisterContest(contestId, options = {}) {
+    return requestJSON(`/api/contests/${encodeURIComponent(contestId)}/register`, {
+      method: "DELETE",
+      token: options.token,
+      signal: options.signal,
+    });
+  },
+
+  async getWebSocketTicket(options = {}) {
+    return requestJSON("/api/ws/ticket", {
+      method: "POST",
+      token: options.token,
+      signal: options.signal,
+    });
+  },
+
+  async register({ username, email, password, displayName }, options = {}) {
+    const payload = {
+      username: username.trim(),
+      email: email.trim(),
+      password,
+    };
+    if (displayName && displayName.trim()) {
+      payload.display_name = displayName.trim();
+    }
+    const data = await requestJSON("/api/auth/register", {
+      method: "POST",
+      body: payload,
+      token: "",
+      signal: options.signal,
+    });
+    return {
+      user: mapBackendAuthUser(data?.user),
+    };
+  },
+
+  async login({ email, password }, options = {}) {
+    const data = await requestJSON("/api/auth/login", {
+      method: "POST",
+      body: {
+        email: email.trim(),
+        password,
+      },
+      token: "",
+      signal: options.signal,
+    });
+    return {
+      token: data?.token || "",
+      user: mapBackendAuthUser(data?.user),
+    };
+  },
+
+  async getCurrentUser(options = {}) {
+    const data = await requestJSON("/api/auth/me", {
+      method: "GET",
+      token: options.token,
+      signal: options.signal,
+    });
+    return mapBackendAuthUser(data?.user);
+  },
+
+  async resendVerification(email, options = {}) {
+    return requestJSON("/api/auth/resend-verification", {
+      method: "POST",
+      body: { email: email.trim() },
+      token: "",
+      signal: options.signal,
+    });
   },
 };
 

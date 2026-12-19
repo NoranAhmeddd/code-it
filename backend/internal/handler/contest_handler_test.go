@@ -8,16 +8,21 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/NoranAhmeddd/code-it/backend/internal/middleware"
 	"github.com/NoranAhmeddd/code-it/backend/internal/model"
 	"github.com/NoranAhmeddd/code-it/backend/internal/repository"
 	"github.com/NoranAhmeddd/code-it/backend/internal/service"
 )
 
 type fakeContestStore struct {
-	contestsResp []model.Contest
-	detailResp   *model.ContestDetailResponse
-	registerErr  error
-	registeredAs string
+	contestsResp     []model.Contest
+	detailResp       *model.ContestDetailResponse
+	participantsResp []model.ContestParticipant
+	participantsErr  error
+	registerErr      error
+	unregisterErr    error
+	registeredAs     string
+	unregisteredAs   string
 }
 
 func (f *fakeContestStore) GetContests(_ context.Context, _ string, _ bool) ([]model.Contest, error) {
@@ -28,9 +33,30 @@ func (f *fakeContestStore) GetContestDetail(_ context.Context, _, _ string) (*mo
 	return f.detailResp, nil
 }
 
+func (f *fakeContestStore) GetParticipants(_ context.Context, _ string) ([]model.ContestParticipant, error) {
+	if f.participantsErr != nil {
+		return nil, f.participantsErr
+	}
+	return f.participantsResp, nil
+}
+
+func (f *fakeContestStore) GetContestAccessInfo(_ context.Context, _ string, _ int64) (*repository.ContestAccessInfo, error) {
+	return &repository.ContestAccessInfo{
+		ContestID:     1,
+		ReviewStatus:  "approved",
+		Status:        "active",
+		IsParticipant: true,
+	}, nil
+}
+
 func (f *fakeContestStore) RegisterParticipant(_ context.Context, _, username string) error {
 	f.registeredAs = username
 	return f.registerErr
+}
+
+func (f *fakeContestStore) UnregisterParticipant(_ context.Context, _, username string) error {
+	f.unregisteredAs = username
+	return f.unregisterErr
 }
 
 type fakeStandingsCoordinator struct {
@@ -80,13 +106,65 @@ func TestContestAndSubmissionHandlers(t *testing.T) {
 		detailResp: &model.ContestDetailResponse{
 			Contest: model.Contest{ContestID: 1, ContestCode: "DEMO-CF-001"},
 		},
+		participantsResp: []model.ContestParticipant{
+			{UserID: 7, Username: "ahmed_cp", Rating: 1650, RegisteredAt: "2026-12-10T10:00:00Z"},
+		},
 	}
 	ch := NewContestHandlerWithDeps(cStore, &fakeStandingsCoordinator{resp: standingsResp}, nil, "*")
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/contests/{id}/standings", ch.GetStandings)
-	mux.HandleFunc("POST /api/contests/{id}/recalculate", ch.RecalculateStandings)
+	mux.HandleFunc("GET /api/contests/{id}/participants", ch.GetParticipants)
+	mux.Handle("POST /api/contests/{id}/recalculate", middleware.RequireAdmin()(http.HandlerFunc(ch.RecalculateStandings)))
 	mux.HandleFunc("POST /api/contests/{id}/register", ch.RegisterParticipant)
+	mux.HandleFunc("DELETE /api/contests/{id}/register", ch.UnregisterParticipant)
+
+	// Public participants endpoint returns 200 with items, and 404 when contest missing
+	partReq := httptest.NewRequest(http.MethodGet, "/api/contests/DEMO-CF-001/participants", nil)
+	partRec := httptest.NewRecorder()
+	mux.ServeHTTP(partRec, partReq)
+	if partRec.Code != http.StatusOK {
+		t.Fatalf("GET participants status=%d want 200", partRec.Code)
+	}
+	var partOut struct {
+		Items []model.ContestParticipant `json:"items"`
+	}
+	if err := json.Unmarshal(partRec.Body.Bytes(), &partOut); err != nil {
+		t.Fatalf("decode participants failed: %v", err)
+	}
+	if len(partOut.Items) != 1 || partOut.Items[0].Username != "ahmed_cp" {
+		t.Fatalf("unexpected participants payload: %+v", partOut.Items)
+	}
+
+	cStore.participantsErr = repository.ErrNotFound
+	missingPartReq := httptest.NewRequest(http.MethodGet, "/api/contests/UNKNOWN/participants", nil)
+	missingPartRec := httptest.NewRecorder()
+	mux.ServeHTTP(missingPartRec, missingPartReq)
+	if missingPartRec.Code != http.StatusNotFound {
+		t.Fatalf("GET missing participants status=%d want 404", missingPartRec.Code)
+	}
+	cStore.participantsErr = nil
+
+	// Recalculate requires Admin role (User gets 403, Admin gets 200)
+	userRecalcReq := httptest.NewRequest(http.MethodPost, "/api/contests/DEMO-CF-001/recalculate", nil)
+	userRecalcReq = userRecalcReq.WithContext(middleware.WithAuthenticatedUser(userRecalcReq.Context(), &model.AuthUser{
+		UserID: 1, Username: "ahmed_cp", Role: model.RoleUser, IsActive: true,
+	}))
+	userRecalcRec := httptest.NewRecorder()
+	mux.ServeHTTP(userRecalcRec, userRecalcReq)
+	if userRecalcRec.Code != http.StatusForbidden {
+		t.Fatalf("User recalculate status=%d want 403", userRecalcRec.Code)
+	}
+
+	adminRecalcReq := httptest.NewRequest(http.MethodPost, "/api/contests/DEMO-CF-001/recalculate", nil)
+	adminRecalcReq = adminRecalcReq.WithContext(middleware.WithAuthenticatedUser(adminRecalcReq.Context(), &model.AuthUser{
+		UserID: 2, Username: "admin_demo", Role: model.RoleAdmin, IsActive: true,
+	}))
+	adminRecalcRec := httptest.NewRecorder()
+	mux.ServeHTTP(adminRecalcRec, adminRecalcReq)
+	if adminRecalcRec.Code != http.StatusOK {
+		t.Fatalf("Admin recalculate status=%d want 200", adminRecalcRec.Code)
+	}
 
 	req := httptest.NewRequest(http.MethodGet, "/api/contests/DEMO-CF-001/standings", nil)
 	rec := httptest.NewRecorder()
@@ -95,12 +173,73 @@ func TestContestAndSubmissionHandlers(t *testing.T) {
 		t.Fatalf("GET standings status=%d want 200", rec.Code)
 	}
 
-	regBody := bytes.NewBufferString(`{"username":"ahmed_cp"}`)
-	regReq := httptest.NewRequest(http.MethodPost, "/api/contests/DEMO-CF-001/register", regBody)
+	// Standings before start_time returns 403 contest_not_started
+	preStartCoord := &fakeStandingsCoordinator{err: repository.ErrContestNotStarted}
+	preCh := NewContestHandlerWithDeps(cStore, preStartCoord, nil, "*")
+	preReq := httptest.NewRequest(http.MethodGet, "/api/contests/UPCOMING/standings", nil)
+	preReq.SetPathValue("id", "UPCOMING")
+	preRec := httptest.NewRecorder()
+	preCh.GetStandings(preRec, preReq)
+	if preRec.Code != http.StatusForbidden {
+		t.Fatalf("pre-start GET standings status=%d want 403", preRec.Code)
+	}
+
+	// Unauthenticated register returns 401
+	unauthReq := httptest.NewRequest(http.MethodPost, "/api/contests/DEMO-CF-001/register", bytes.NewBufferString(`{"username":"spoofed"}`))
+	unauthRec := httptest.NewRecorder()
+	mux.ServeHTTP(unauthRec, unauthReq)
+	if unauthRec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated register status=%d want 401", unauthRec.Code)
+	}
+
+	// Authenticated register derives identity from context, ignoring client body
+	regReq := httptest.NewRequest(http.MethodPost, "/api/contests/DEMO-CF-001/register", bytes.NewBufferString(`{"username":"spoofed"}`))
+	regReq = regReq.WithContext(middleware.WithAuthenticatedUser(regReq.Context(), &model.AuthUser{
+		UserID:   1,
+		Username: "ahmed_cp",
+		Role:     model.RoleUser,
+		IsActive: true,
+	}))
 	regRec := httptest.NewRecorder()
 	mux.ServeHTTP(regRec, regReq)
 	if regRec.Code != http.StatusOK || cStore.registeredAs != "ahmed_cp" {
 		t.Fatalf("register status=%d user=%q", regRec.Code, cStore.registeredAs)
+	}
+
+	// Duplicate registration returns 409
+	cStore.registerErr = repository.ErrAlreadyRegistered
+	dupReq := httptest.NewRequest(http.MethodPost, "/api/contests/DEMO-CF-001/register", nil)
+	dupReq = dupReq.WithContext(middleware.WithAuthenticatedUser(dupReq.Context(), &model.AuthUser{
+		UserID: 1, Username: "ahmed_cp", Role: model.RoleUser, IsActive: true,
+	}))
+	dupRec := httptest.NewRecorder()
+	mux.ServeHTTP(dupRec, dupReq)
+	if dupRec.Code != http.StatusConflict {
+		t.Fatalf("duplicate register status=%d want 409", dupRec.Code)
+	}
+	cStore.registerErr = nil
+
+	// Unregister before contest starts succeeds
+	unregReq := httptest.NewRequest(http.MethodDelete, "/api/contests/DEMO-CF-001/register", nil)
+	unregReq = unregReq.WithContext(middleware.WithAuthenticatedUser(unregReq.Context(), &model.AuthUser{
+		UserID: 1, Username: "ahmed_cp", Role: model.RoleUser, IsActive: true,
+	}))
+	unregRec := httptest.NewRecorder()
+	mux.ServeHTTP(unregRec, unregReq)
+	if unregRec.Code != http.StatusOK || cStore.unregisteredAs != "ahmed_cp" {
+		t.Fatalf("unregister status=%d user=%q", unregRec.Code, cStore.unregisteredAs)
+	}
+
+	// Unregister after contest starts returns 409
+	cStore.unregisterErr = repository.ErrContestAlreadyStarted
+	startedReq := httptest.NewRequest(http.MethodDelete, "/api/contests/DEMO-CF-001/register", nil)
+	startedReq = startedReq.WithContext(middleware.WithAuthenticatedUser(startedReq.Context(), &model.AuthUser{
+		UserID: 1, Username: "ahmed_cp", Role: model.RoleUser, IsActive: true,
+	}))
+	startedRec := httptest.NewRecorder()
+	mux.ServeHTTP(startedRec, startedReq)
+	if startedRec.Code != http.StatusConflict {
+		t.Fatalf("unregister after start status=%d want 409", startedRec.Code)
 	}
 
 	sh := NewSubmissionHandlerWithDepsAndCallbackToken(nil, &fakeSubmissionWorkflow{

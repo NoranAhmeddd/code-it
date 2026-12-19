@@ -13,12 +13,18 @@ import {
   Sparkles,
   Menu,
   X,
+  LogOut,
 } from "lucide-react";
 
 export default function MainLayout() {
-  const { platformMode, currentUser, userRole } = useApp();
+  const { platformMode, currentUser, userRole, logout } = useApp();
   const [search, setSearch] = useState("");
   const navigate = useNavigate();
+
+  const handleLogout = () => {
+    logout();
+    navigate("/login", { replace: true });
+  };
 
   const isCP = platformMode === "competitive";
 
@@ -44,6 +50,7 @@ export default function MainLayout() {
           onSearch={handleSearch}
           currentUser={currentUser}
           userRole={userRole}
+          onLogout={handleLogout}
         />
       )}
 
@@ -133,6 +140,15 @@ export default function MainLayout() {
               <div className="w-8 h-8 rounded-full bg-slate-700 text-white font-semibold flex items-center justify-center text-xs shadow-sm">
                 {currentUser?.displayName?.slice(0, 1)}
               </div>
+              <button
+                type="button"
+                onClick={handleLogout}
+                title="Sign out"
+                aria-label="Sign out"
+                className="p-2 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-slate-100 transition"
+              >
+                <LogOut size={16} />
+              </button>
             </div>
           </div>
         </header>
@@ -178,7 +194,7 @@ export default function MainLayout() {
   );
 }
 
-function ArenaHeader({ search, setSearch, onSearch, currentUser, userRole }) {
+function ArenaHeader({ search, setSearch, onSearch, currentUser, userRole, onLogout }) {
   const [open, setOpen] = useState(false);
   const location = useLocation();
   const pathname = location.pathname;
@@ -259,6 +275,15 @@ function ArenaHeader({ search, setSearch, onSearch, currentUser, userRole }) {
               )}
             </div>
           </Link>
+          <button
+            type="button"
+            onClick={onLogout}
+            title="Sign out"
+            aria-label="Sign out"
+            className="w-9 h-9 rounded-xl flex items-center justify-center ring-1 ring-white/10 text-slate-400 hover:text-rose-400 hover:bg-white/5 transition"
+          >
+            <LogOut size={16} />
+          </button>
           <button
             type="button"
             aria-label={open ? "Close menu" : "Open menu"}
