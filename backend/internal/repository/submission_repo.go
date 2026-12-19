@@ -3,7 +3,9 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -132,7 +134,11 @@ func (r *SubmissionRepository) CreateSubmission(ctx context.Context, req model.C
 	if err != nil {
 		return nil, fmt.Errorf("user not found: %w", err)
 	}
-	problemID, err := resolveProblemID(ctx, tx, req.ProblemCode)
+	problemIdentifier := req.ProblemCode
+	if req.ProblemID != nil {
+		problemIdentifier = strconv.FormatInt(*req.ProblemID, 10)
+	}
+	problemID, err := resolveProblemID(ctx, tx, problemIdentifier)
 	if err != nil {
 		return nil, fmt.Errorf("problem not found: %w", err)
 	}
@@ -151,17 +157,20 @@ func (r *SubmissionRepository) CreateSubmission(ctx context.Context, req model.C
 		FROM dbo.programming_languages
 		WHERE LOWER(language_name) = LOWER(@p1) AND is_enabled = 1
 	`, strings.TrimSpace(req.Language)).Scan(&langID)
-	if err == sql.ErrNoRows {
-		err = tx.QueryRowContext(ctx, `
-			SELECT TOP 1 language_id FROM dbo.programming_languages WHERE is_enabled = 1 ORDER BY language_id ASC
-		`).Scan(&langID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrUnsupportedLanguage
 	}
 	if err != nil {
-		return nil, fmt.Errorf("programming language not found: %w", err)
+		return nil, err
 	}
 
 	var totalTests int
-	_ = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM dbo.test_cases WHERE problem_id = @p1`, problemID).Scan(&totalTests)
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM dbo.test_cases WHERE problem_id = @p1`, problemID).Scan(&totalTests); err != nil {
+		return nil, fmt.Errorf("count problem test cases: %w", err)
+	}
+	if totalTests == 0 {
+		return nil, ErrNoTestCases
+	}
 
 	var subID int64
 	err = tx.QueryRowContext(ctx, `

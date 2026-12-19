@@ -1,0 +1,22 @@
+$kind: http-request
+name: http://localhost:8080/api/health
+description: ""
+url: http://localhost:8080/api/contests/DEMO-CF-001/ratings
+method: POST
+headers:
+  - key: Content-Type
+    value: application/json
+    disabled: true
+    description: ""
+  - key: X-Username
+    value: admin_demo
+    disabled: false
+    description: ""
+  - key: X-User-Role
+    value: Admin
+    disabled: false
+    description: ""
+body:
+  type: json
+  content: ""
+order: 1000

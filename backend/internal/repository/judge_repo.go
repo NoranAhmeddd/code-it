@@ -196,3 +196,130 @@ func (r *SubmissionRepository) getSubmissionByIDQuerier(ctx context.Context, q d
 	s.JudgedAt = nullTimeToPtr(judgedAt)
 	return &s, nil
 }
+
+// ClaimNextQueuedSubmission atomically claims the oldest QUEUE/PENDING submission for judging
+// using row-level locking (UPDLOCK, READPAST, ROWLOCK) and loads its problem limits and test cases.
+func (r *SubmissionRepository) ClaimNextQueuedSubmission(ctx context.Context) (*model.QueuedSubmissionJob, error) {
+	if r == nil || r.db == nil {
+		return nil, ErrNilDB
+	}
+
+	var job *model.QueuedSubmissionJob
+	err := WithTx(ctx, r.db, func(tx *sql.Tx) error {
+		var item model.QueuedSubmissionJob
+		var contestID sql.NullInt64
+		err := tx.QueryRowContext(ctx, `
+			SELECT TOP 1
+				s.submission_id,
+				s.problem_id,
+				s.contest_id,
+				pl.language_name,
+				s.source_code,
+				p.time_limit_ms,
+				p.memory_limit_mb
+			FROM dbo.submissions s WITH (UPDLOCK, READPAST, ROWLOCK)
+			INNER JOIN dbo.programming_languages pl ON pl.language_id = s.language_id
+			INNER JOIN dbo.problems p ON p.problem_id = s.problem_id
+			WHERE s.verdict IN ('QUEUE', 'PENDING')
+			ORDER BY s.submitted_at ASC, s.submission_id ASC
+		`).Scan(
+			&item.SubmissionID,
+			&item.ProblemID,
+			&contestID,
+			&item.Language,
+			&item.SourceCode,
+			&item.TimeLimitMS,
+			&item.MemoryLimitMB,
+		)
+		if err == sql.ErrNoRows {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		item.ContestID = nullInt64ToPtr(contestID)
+
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE dbo.submissions
+			SET verdict = 'JUDGING'
+			WHERE submission_id = @p1
+		`, item.SubmissionID); err != nil {
+			return err
+		}
+
+		tcRows, err := tx.QueryContext(ctx, `
+			SELECT test_case_id, input_data, expected_output, display_order
+			FROM dbo.test_cases
+			WHERE problem_id = @p1
+			ORDER BY display_order ASC, test_case_id ASC
+		`, item.ProblemID)
+		if err != nil {
+			return err
+		}
+		defer tcRows.Close()
+
+		item.TestCases = make([]model.SubmissionTestCase, 0)
+		for tcRows.Next() {
+			var tc model.SubmissionTestCase
+			if err := tcRows.Scan(&tc.TestCaseID, &tc.InputData, &tc.ExpectedOutput, &tc.DisplayOrder); err != nil {
+				return err
+			}
+			item.TestCases = append(item.TestCases, tc)
+		}
+		if err := tcRows.Err(); err != nil {
+			return err
+		}
+
+		job = &item
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return job, nil
+}
+
+// RequeueSubmission resets a submission back to QUEUE when a worker cannot execute it due to infrastructure failure.
+func (r *SubmissionRepository) RequeueSubmission(ctx context.Context, submissionID int64) error {
+	if r == nil || r.db == nil {
+		return ErrNilDB
+	}
+	_, err := r.db.ExecContext(ctx, `
+		UPDATE dbo.submissions
+		SET verdict = 'QUEUE'
+		WHERE submission_id = @p1 AND verdict = 'JUDGING'
+	`, submissionID)
+	return err
+}
+
+// SaveTestCaseResults persists per-test-case judge outcomes in dbo.submission_test_results.
+func (r *SubmissionRepository) SaveTestCaseResults(
+	ctx context.Context,
+	submissionID int64,
+	results []model.SubmissionTestResultInput,
+) error {
+	if r == nil || r.db == nil {
+		return ErrNilDB
+	}
+
+	return WithTx(ctx, r.db, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `
+			DELETE FROM dbo.submission_test_results
+			WHERE submission_id = @p1
+		`, submissionID); err != nil {
+			return err
+		}
+
+		for _, res := range results {
+			if _, err := tx.ExecContext(ctx, `
+				INSERT INTO dbo.submission_test_results (
+					submission_id, test_case_id, verdict, execution_time_ms, memory_used_kb, error_message
+				)
+				VALUES (@p1, @p2, @p3, @p4, @p5, @p6)
+			`, submissionID, res.TestCaseID, res.Verdict, res.ExecutionTimeMS, res.MemoryUsedKB, res.ErrorMessage); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}

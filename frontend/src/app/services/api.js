@@ -1,7 +1,6 @@
 import mockData from "../data/mockData.js";
 
-const { problems, contests, contestStandings, courses, lessons, assignments, submissions, users } =
-  mockData;
+const { contests, contestStandings, courses, lessons, assignments, users } = mockData;
 
 const delay = (ms = 150) => new Promise((res) => setTimeout(res, ms));
 
@@ -54,7 +53,7 @@ async function requestJSON(path, { method = "GET", body, headers = {}, token, si
     requestHeaders.Authorization = `Bearer ${authToken}`;
   }
 
-  const response = await fetch(`${API_BASE_URL}${path}`, {
+const response = await fetch(`${API_BASE_URL}${path}`, {
     method,
     headers: requestHeaders,
     body: body !== undefined ? (typeof body === "string" ? body : JSON.stringify(body)) : undefined,
@@ -234,6 +233,32 @@ export function mapBackendAuthUser(u) {
     isEmailVerified: u.is_email_verified ?? false,
     rating: u.rating ?? 1500,
     maxRating: u.max_rating ?? 1500,
+  };
+}
+
+export function mapBackendSubmission(s) {
+  if (!s) return null;
+  const memoryMb =
+    s.memory_used_kb != null ? Number((s.memory_used_kb / 1024).toFixed(1)) : s.memory;
+  const totalTests = s.total_test_cases ?? 0;
+  const passedCount = s.passed_test_cases ?? 0;
+
+  return {
+    id: s.submission_id != null ? String(s.submission_id) : s.id,
+    submissionId: s.submission_id,
+    userId: s.user_id ?? s.userId,
+    username: s.username || "",
+    problemId: s.problem_code || (s.problem_id != null ? String(s.problem_id) : s.problemId),
+    problemTitle: s.problem_title ?? s.problemTitle ?? "",
+    contestCode: s.contest_code ?? s.contestCode ?? null,
+    language: s.language || "",
+    code: s.source_code ?? s.code ?? "",
+    verdict: s.verdict || "QUEUE",
+    time: s.execution_time_ms ?? s.time ?? undefined,
+    memory: memoryMb ?? undefined,
+    passedTests: s.passedTests || (totalTests > 0 ? `${passedCount}/${totalTests}` : undefined),
+    submittedAt: s.submitted_at ?? s.submittedAt ?? "",
+    judgedAt: s.judged_at ?? s.judgedAt ?? null,
   };
 }
 
@@ -451,9 +476,85 @@ export const api = {
     return assignments.find((a) => a.id === id) || null;
   },
 
-  async getProfile(username) {
-    await delay(150);
-    return users.find((u) => u.username === username) || null;
+  async getProfile(username, options = {}) {
+    const data = await requestJSON(`/api/users/${encodeURIComponent(username)}`, options);
+
+    const user = data?.user;
+    if (!user) return null;
+
+    return {
+      user: {
+        id: String(user.user_id),
+        username: user.username,
+        displayName: user.display_name || user.username,
+        email: user.email,
+        avatar: user.avatar_url,
+        country: user.country_code || "",
+        university: user.university || "",
+        bio: user.bio || "",
+        rating: user.rating,
+        maxRating: user.max_rating,
+        rank: user.rank_title || "",
+        globalRank: user.global_rank,
+        problemsSolved: user.problems_solved,
+        contestsParticipated: user.contests_participated,
+        joinedDate: user.joined_date,
+        lastLogin: user.last_login,
+        isActive: user.is_active,
+        contribution: user.contribution_score,
+        friends: user.friends || [],
+        followers: user.followers || [],
+        hideFriendsAdded: user.hide_friends_added,
+        hideWhoAddedMe: user.hide_who_added_me,
+      },
+      ratingHistory: (data.rating_history || []).map((item) => ({
+        contestId: item.contest_id,
+        contestCode: item.contest_code,
+        contestName: item.contest_name,
+        date: item.date,
+        oldRating: item.old_rating,
+        newRating: item.new_rating,
+        rank: item.rank,
+        change: item.change,
+      })),
+      dailyActivity: (data.daily_activity || []).map((item) => ({
+        date: item.date,
+        count: item.count,
+        acceptedCount: item.accepted_count,
+        problemsSolved: item.problems_solved,
+      })),
+      solvedRatingDistribution: (data.solved_rating_distribution || []).map((item) => ({
+        rating: item.rating,
+        count: item.count,
+      })),
+      pastContests: (data.past_contests || []).map((item) => ({
+        id: item.contest_id,
+        code: item.contest_code,
+        name: item.contest_name,
+        type: item.contest_type,
+        startTime: item.start_time,
+        rank: item.rank ?? null,
+        solvedCount: item.solved_count,
+        totalProblems: item.total_problems,
+        oldRating: item.old_rating ?? null,
+        newRating: item.new_rating ?? null,
+        ratingChange: item.rating_change ?? null,
+      })),
+      favorites: data.favorites || [],
+      submissions: (data.submissions || []).map((item) => ({
+        id: item.submission_id,
+        userId: String(item.user_id),
+        username: item.username,
+        problemId: item.problem_code || String(item.problem_id),
+        problemTitle: item.problem_title,
+        language: item.language,
+        verdict: item.verdict,
+        time: item.execution_time_ms,
+        memory: item.memory_used_kb,
+        submittedAt: item.submitted_at,
+        sourceCode: item.source_code,
+      })),
+    };
   },
 
   async getRankings(filters = {}, options = {}) {
@@ -530,22 +631,38 @@ export const api = {
     }
   },
 
-  async getSubmissions(userId) {
-    await delay(150);
-    return submissions.filter((s) => !userId || s.userId === userId);
+  async getSubmissions(filtersOrUserId, options = {}) {
+    const params = new URLSearchParams();
+    if (typeof filtersOrUserId === "string" && filtersOrUserId) {
+      params.set("username", filtersOrUserId);
+    } else if (filtersOrUserId && typeof filtersOrUserId === "object") {
+      if (filtersOrUserId.username) params.set("username", filtersOrUserId.username);
+      if (filtersOrUserId.problem) params.set("problem", filtersOrUserId.problem);
+      if (filtersOrUserId.contest) params.set("contest", filtersOrUserId.contest);
+    }
+    const qs = params.toString();
+    const data = await requestJSON(`/api/submissions${qs ? `?${qs}` : ""}`, options);
+    const items = Array.isArray(data?.items) ? data.items : Array.isArray(data) ? data : [];
+    return items.map(mapBackendSubmission);
   },
 
-  async submitCode(data) {
-    await delay(600);
-    return {
-      id: `sub-${Date.now()}`,
-      verdict: "AC",
-      time: 85,
-      memory: 14.5,
-      passedTests: "10/10",
-      submittedAt: new Date().toISOString(),
-      ...data,
+  async submitCode(data, options = {}) {
+    const payload = {
+      username: data.username,
+      problem_code: data.problemCode || data.problem_code,
+      language: data.language,
+      source_code: data.sourceCode || data.source_code,
     };
+    const contestCode = data.contestCode || data.contest_code;
+    if (contestCode) {
+      payload.contest_code = contestCode;
+    }
+    const created = await requestJSON("/api/submissions", {
+      ...options,
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    return mapBackendSubmission(created);
   },
 
   async enrollCourse(courseId) {

@@ -78,12 +78,15 @@ func (f *fakeStandingsCoordinator) RecalculateAndBroadcast(_ context.Context, _ 
 
 type fakeSubmissionWorkflow struct {
 	subResp   *model.Submission
+	submitReq model.CreateSubmissionRequest
+	submitErr error
 	judgeResp *model.JudgeSubmissionResponse
 	judgeErr  error
 }
 
-func (f *fakeSubmissionWorkflow) SubmitAndMaybeBroadcast(_ context.Context, _ model.CreateSubmissionRequest) (*model.Submission, error) {
-	return f.subResp, nil
+func (f *fakeSubmissionWorkflow) SubmitAndMaybeBroadcast(_ context.Context, req model.CreateSubmissionRequest) (*model.Submission, error) {
+	f.submitReq = req
+	return f.subResp, f.submitErr
 }
 
 func (f *fakeSubmissionWorkflow) JudgeSubmission(_ context.Context, _ int64, _ model.JudgeSubmissionRequest) (*model.JudgeSubmissionResponse, error) {
@@ -239,15 +242,16 @@ func TestContestAndSubmissionHandlers(t *testing.T) {
 		t.Fatalf("unregister after start status=%d want 409", startedRec.Code)
 	}
 
-	sh := NewSubmissionHandlerWithDeps(nil, &fakeSubmissionWorkflow{
+	sh := NewSubmissionHandlerWithDepsAndCallbackToken(nil, &fakeSubmissionWorkflow{
 		judgeResp: &model.JudgeSubmissionResponse{
 			Submission: &model.Submission{SubmissionID: 10, Verdict: "AC"},
 			Standings:  standingsResp,
 		},
-	})
+	}, "test-callback-token-must-be-at-least-32-chars")
 	mux.HandleFunc("PATCH /api/submissions/{id}/judge", sh.JudgeSubmission)
 
 	judgeReq := httptest.NewRequest(http.MethodPatch, "/api/submissions/10/judge", bytes.NewBufferString(`{"verdict":"AC","passed_test_cases":3,"total_test_cases":3}`))
+	judgeReq.Header.Set("Authorization", "Bearer test-callback-token-must-be-at-least-32-chars")
 	judgeRec := httptest.NewRecorder()
 	mux.ServeHTTP(judgeRec, judgeReq)
 	if judgeRec.Code != http.StatusOK {
@@ -262,19 +266,84 @@ func TestContestAndSubmissionHandlers(t *testing.T) {
 	}
 
 	badVerdictReq := httptest.NewRequest(http.MethodPatch, "/api/submissions/10/judge", bytes.NewBufferString(`{"verdict":"BOGUS"}`))
+	badVerdictReq.Header.Set("Authorization", "Bearer test-callback-token-must-be-at-least-32-chars")
 	badVerdictRec := httptest.NewRecorder()
 	mux.ServeHTTP(badVerdictRec, badVerdictReq)
 	if badVerdictRec.Code != http.StatusBadRequest {
 		t.Fatalf("invalid verdict status=%d want 400", badVerdictRec.Code)
 	}
 
-	shMissing := NewSubmissionHandlerWithDeps(nil, &fakeSubmissionWorkflow{judgeErr: repository.ErrNotFound})
+	shMissing := NewSubmissionHandlerWithDepsAndCallbackToken(nil, &fakeSubmissionWorkflow{judgeErr: repository.ErrNotFound}, "test-callback-token-must-be-at-least-32-chars")
 	muxMissing := http.NewServeMux()
 	muxMissing.HandleFunc("PATCH /api/submissions/{id}/judge", shMissing.JudgeSubmission)
 	notFoundReq := httptest.NewRequest(http.MethodPatch, "/api/submissions/999/judge", bytes.NewBufferString(`{"verdict":"WA"}`))
+	notFoundReq.Header.Set("Authorization", "Bearer test-callback-token-must-be-at-least-32-chars")
 	notFoundRec := httptest.NewRecorder()
 	muxMissing.ServeHTTP(notFoundRec, notFoundReq)
 	if notFoundRec.Code != http.StatusNotFound {
 		t.Fatalf("missing submission status=%d want 404 (err type %v)", notFoundRec.Code, service.ErrInvalidVerdict)
+	}
+}
+
+func TestSubmissionHandlerRestrictsLanguageAndRequiresTestCases(t *testing.T) {
+	workflow := &fakeSubmissionWorkflow{subResp: &model.Submission{SubmissionID: 1, Language: "C++", Verdict: "QUEUE"}}
+	handler := NewSubmissionHandlerWithDeps(nil, workflow)
+
+	unsupportedReq := httptest.NewRequest(http.MethodPost, "/api/submissions", bytes.NewBufferString(
+		`{"username":"student","problem_code":"DEMO001","language":"Python","source_code":"print(1)"}`,
+	))
+	unsupportedRec := httptest.NewRecorder()
+	handler.CreateSubmission(unsupportedRec, unsupportedReq)
+	if unsupportedRec.Code != http.StatusBadRequest {
+		t.Fatalf("Python submission status=%d want 400", unsupportedRec.Code)
+	}
+	if workflow.submitReq.SourceCode != "" {
+		t.Fatal("unsupported language request must not reach submission workflow")
+	}
+
+	cppReq := httptest.NewRequest(http.MethodPost, "/api/submissions", bytes.NewBufferString(
+		`{"username":"student","problem_code":"DEMO001","language":"cpp","source_code":"int main() { return 0; }"}`,
+	))
+	cppRec := httptest.NewRecorder()
+	handler.CreateSubmission(cppRec, cppReq)
+	if cppRec.Code != http.StatusCreated || workflow.submitReq.Language != "C++" {
+		t.Fatalf("C++ submission status=%d normalized language=%q", cppRec.Code, workflow.submitReq.Language)
+	}
+
+	workflow.submitErr = repository.ErrNoTestCases
+	noTestsReq := httptest.NewRequest(http.MethodPost, "/api/submissions", bytes.NewBufferString(
+		`{"username":"student","problem_code":"DEMO001","language":"C++","source_code":"int main() { return 0; }"}`,
+	))
+	noTestsRec := httptest.NewRecorder()
+	handler.CreateSubmission(noTestsRec, noTestsReq)
+	if noTestsRec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("submission without tests status=%d want 422", noTestsRec.Code)
+	}
+}
+
+func TestJudgeCallbackRequiresSharedSecret(t *testing.T) {
+	handler := NewSubmissionHandlerWithDepsAndCallbackToken(
+		nil,
+		&fakeSubmissionWorkflow{judgeResp: &model.JudgeSubmissionResponse{Submission: &model.Submission{SubmissionID: 1}}},
+		"shared-secret-must-be-at-least-32-characters",
+	)
+	req := httptest.NewRequest(http.MethodPost, "/api/submissions/1/judge", bytes.NewBufferString(
+		`{"verdict":"AC","passed_test_cases":1,"total_test_cases":1}`,
+	))
+	rec := httptest.NewRecorder()
+	handler.JudgeSubmission(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("callback without secret status=%d want 401", rec.Code)
+	}
+
+	handler = NewSubmissionHandlerWithDepsAndCallbackToken(
+		nil,
+		&fakeSubmissionWorkflow{},
+		"short",
+	)
+	rec = httptest.NewRecorder()
+	handler.JudgeSubmission(rec, req)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("callback with a weak configured secret status=%d want 503", rec.Code)
 	}
 }

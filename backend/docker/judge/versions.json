@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "registry_prefix": "codearena-judge",
+  "images": {
+    "cpp": {
+      "language": "C++",
+      "repository": "codearena-judge-cpp",
+      "version": "1.0.0",
+      "base_image": "debian:bookworm-slim",
+      "dockerfile": "cpp/Dockerfile"
+    }
+  }
+}
