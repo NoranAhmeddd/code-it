@@ -33,9 +33,25 @@ type DBConfig struct {
 	PingTimeout            time.Duration
 }
 
+type AuthConfig struct {
+	JWTSecret string
+	TokenTTL  time.Duration
+}
+
+type EmailConfig struct {
+	SMTPHost             string
+	SMTPPort             string
+	SMTPEmail            string
+	SMTPPassword         string
+	AppBaseURL           string
+	VerificationTokenTTL time.Duration
+}
+
 type Config struct {
 	Server ServerConfig
 	DB     DBConfig
+	Auth   AuthConfig
+	Email  EmailConfig
 }
 
 func envOrDefault(key, fallback string) string {
@@ -55,6 +71,18 @@ func intEnvOrDefault(key string, fallback int) int {
 		return fallback
 	}
 	return n
+}
+
+func durationEnvOrDefault(key string, fallback time.Duration) time.Duration {
+	v := os.Getenv(key)
+	if v == "" {
+		return fallback
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d <= 0 {
+		return fallback
+	}
+	return d
 }
 
 // LoadEnvFile loads environment variables from .env in the current working
@@ -94,6 +122,18 @@ func Load() (*Config, error) {
 			MaxIdleConns:           intEnvOrDefault("DB_MAX_IDLE_CONNS", 5),
 			ConnMaxLifetime:        5 * time.Minute,
 			PingTimeout:            60 * time.Second,
+		},
+		Auth: AuthConfig{
+			JWTSecret: os.Getenv("JWT_SECRET"),
+			TokenTTL:  durationEnvOrDefault("JWT_EXPIRATION", time.Duration(intEnvOrDefault("JWT_TTL_HOURS", 24))*time.Hour),
+		},
+		Email: EmailConfig{
+			SMTPHost:             envOrDefault("SMTP_HOST", "smtp.gmail.com"),
+			SMTPPort:             envOrDefault("SMTP_PORT", "587"),
+			SMTPEmail:            os.Getenv("SMTP_EMAIL"),
+			SMTPPassword:         os.Getenv("SMTP_PASSWORD"),
+			AppBaseURL:           envOrDefault("BACKEND_BASE_URL", "http://localhost:"+envOrDefault("PORT", "8080")),
+			VerificationTokenTTL: durationEnvOrDefault("EMAIL_VERIFICATION_TTL", 24*time.Hour),
 		},
 	}
 

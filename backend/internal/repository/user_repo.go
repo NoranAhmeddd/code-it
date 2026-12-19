@@ -3,11 +3,18 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/NoranAhmeddd/code-it/backend/internal/model"
+	mssql "github.com/microsoft/go-mssqldb"
+)
+
+var (
+	ErrDuplicateUsername = errors.New("username already exists")
+	ErrDuplicateEmail    = errors.New("email already exists")
 )
 
 type UserRepository struct {
@@ -531,4 +538,151 @@ func (r *UserRepository) ToggleBanUser(ctx context.Context, userID int64) (bool,
 		WHERE user_id = @p1
 	`, userID).Scan(&isActive)
 	return isActive, err
+}
+
+// CreateUser inserts a new user and assigns the existing 'User' role from dbo.roles.
+func (r *UserRepository) CreateUser(ctx context.Context, username, email, passwordHash string, displayName *string) (*model.UserAuth, error) {
+	if r == nil || r.db == nil {
+		return nil, ErrNilDB
+	}
+
+	cleanUsername := strings.TrimSpace(username)
+	cleanEmail := strings.TrimSpace(email)
+
+	var created model.UserAuth
+	err := WithTx(ctx, r.db, func(tx *sql.Tx) error {
+		var existingUsername, existingEmail string
+		err := tx.QueryRowContext(ctx, `
+			SELECT TOP 1 username, email
+			FROM dbo.users
+			WHERE LOWER(username) = LOWER(@p1) OR LOWER(email) = LOWER(@p2)
+		`, cleanUsername, cleanEmail).Scan(&existingUsername, &existingEmail)
+		if err == nil {
+			if strings.EqualFold(existingEmail, cleanEmail) {
+				return ErrDuplicateEmail
+			}
+			return ErrDuplicateUsername
+		}
+		if err != sql.ErrNoRows {
+			return err
+		}
+
+		var roleID int
+		var roleName string
+		if err := tx.QueryRowContext(ctx, `
+			SELECT role_id, role_name
+			FROM dbo.roles
+			WHERE LOWER(role_name) = LOWER(@p1)
+		`, model.RoleUser).Scan(&roleID, &roleName); err != nil {
+			if err == sql.ErrNoRows {
+				return fmt.Errorf("default role %q not found in dbo.roles", model.RoleUser)
+			}
+			return err
+		}
+
+		created.Username = cleanUsername
+		created.Email = cleanEmail
+		created.PasswordHash = passwordHash
+		created.Role = roleName
+
+		if err := tx.QueryRowContext(ctx, `
+			INSERT INTO dbo.users (role_id, username, email, password_hash, is_active, is_email_verified)
+			OUTPUT INSERTED.user_id, INSERTED.is_active, INSERTED.is_email_verified, INSERTED.rating, INSERTED.max_rating
+			VALUES (@p1, @p2, @p3, @p4, 1, 0)
+		`, roleID, cleanUsername, cleanEmail, passwordHash).Scan(
+			&created.UserID, &created.IsActive, &created.IsEmailVerified, &created.Rating, &created.MaxRating,
+		); err != nil {
+			var sqlErr mssql.Error
+			if errors.As(err, &sqlErr) && (sqlErr.Number == 2627 || sqlErr.Number == 2601) {
+				if strings.Contains(strings.ToLower(sqlErr.Message), "email") {
+					return ErrDuplicateEmail
+				}
+				return ErrDuplicateUsername
+			}
+			return err
+		}
+
+		var cleanDisplayName *string
+		if displayName != nil {
+			if trimmed := strings.TrimSpace(*displayName); trimmed != "" {
+				cleanDisplayName = &trimmed
+			}
+		}
+		created.DisplayName = cleanDisplayName
+
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO dbo.user_profiles (user_id, display_name)
+			VALUES (@p1, @p2)
+		`, created.UserID, cleanDisplayName); err != nil {
+			return err
+		}
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return &created, nil
+}
+
+// GetUserByEmail retrieves authentication details, including password hash, role name, and active status.
+func (r *UserRepository) GetUserByEmail(ctx context.Context, email string) (*model.UserAuth, error) {
+	if r == nil || r.db == nil {
+		return nil, ErrNilDB
+	}
+
+	cleanEmail := strings.TrimSpace(email)
+	if cleanEmail == "" {
+		return nil, ErrNotFound
+	}
+
+	var u model.UserAuth
+	var displayName sql.NullString
+
+	err := r.db.QueryRowContext(ctx, `
+		SELECT u.user_id, u.username, u.email, up.display_name, u.password_hash,
+		       r.role_name, u.is_active, u.is_email_verified, u.rating, u.max_rating
+		FROM dbo.users u
+		INNER JOIN dbo.roles r ON r.role_id = u.role_id
+		LEFT JOIN dbo.user_profiles up ON up.user_id = u.user_id
+		WHERE LOWER(u.email) = LOWER(@p1)
+	`, cleanEmail).Scan(
+		&u.UserID, &u.Username, &u.Email, &displayName, &u.PasswordHash,
+		&u.Role, &u.IsActive, &u.IsEmailVerified, &u.Rating, &u.MaxRating,
+	)
+	if err == sql.ErrNoRows {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	u.DisplayName = nullStrToPtr(displayName)
+	return &u, nil
+}
+
+// UpdateLastLogin updates the user's last_login timestamp and returns ErrNotFound if no user matches.
+func (r *UserRepository) UpdateLastLogin(ctx context.Context, userID int64) error {
+	if r == nil || r.db == nil {
+		return ErrNilDB
+	}
+
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE dbo.users
+		SET last_login = SYSDATETIMEOFFSET(), updated_at = SYSDATETIMEOFFSET()
+		WHERE user_id = @p1
+	`, userID)
+	if err != nil {
+		return err
+	}
+
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }

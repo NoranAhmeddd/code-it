@@ -161,6 +161,9 @@ func (s *ContestStandingsService) GetStandings(ctx context.Context, idOrCode str
 	if err != nil {
 		return nil, err
 	}
+	if time.Now().UTC().Before(snap.Contest.StartTime.UTC()) {
+		return nil, repository.ErrContestNotStarted
+	}
 
 	standings, _ := s.computeFromSnapshot(snap)
 	return &model.ContestStandingsResponse{

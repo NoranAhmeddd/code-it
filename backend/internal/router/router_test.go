@@ -78,7 +78,11 @@ func TestRouterHealthAndFallbacks(t *testing.T) {
 			"/api/contests",
 			"/api/contests/DEMO-CF-001",
 			"/api/contests/DEMO-CF-001/standings",
-			"/api/ws/contests/DEMO-CF-001",
+			"/api/contests/DEMO-CF-001/participants",
+			"/api/blogs",
+			"/api/blogs/1",
+			"/api/blogs/1/comments",
+			"/api/problems/DEMO001/editorial",
 			"/api/submissions",
 		}
 		for _, ep := range endpoints {
@@ -91,21 +95,35 @@ func TestRouterHealthAndFallbacks(t *testing.T) {
 		}
 
 		mutationRoutes := []struct {
-			method string
-			path   string
-			body   string
+			method     string
+			path       string
+			body       string
+			wantStatus int
 		}{
-			{http.MethodPost, "/api/contests/DEMO-CF-001/recalculate", ""},
-			{http.MethodPost, "/api/contests/DEMO-CF-001/register", `{"username":"ahmed_cp"}`},
-			{http.MethodPost, "/api/submissions", `{"username":"ahmed_cp","problem_code":"DEMO001","language":"C++","source_code":"int main(){}"}`},
-			{http.MethodPatch, "/api/submissions/1/judge", `{"verdict":"AC","passed_test_cases":3,"total_test_cases":3}`},
+			{http.MethodPost, "/api/contests/DEMO-CF-001/recalculate", "", http.StatusUnauthorized},
+			{http.MethodPost, "/api/contests/DEMO-CF-001/register", "", http.StatusUnauthorized},
+			{http.MethodDelete, "/api/contests/DEMO-CF-001/register", "", http.StatusUnauthorized},
+			{http.MethodPost, "/api/ws/ticket", "", http.StatusUnauthorized},
+			{http.MethodGet, "/api/ws/contests/DEMO-CF-001", "", http.StatusUnauthorized},
+			{http.MethodGet, "/ws/contests/DEMO-CF-001", "", http.StatusUnauthorized},
+			{http.MethodPost, "/api/blogs", "", http.StatusUnauthorized},
+			{http.MethodPut, "/api/blogs/1", "", http.StatusUnauthorized},
+			{http.MethodPatch, "/api/blogs/1/status", "", http.StatusUnauthorized},
+			{http.MethodDelete, "/api/blogs/1", "", http.StatusUnauthorized},
+			{http.MethodPost, "/api/blogs/1/comments", "", http.StatusUnauthorized},
+			{http.MethodDelete, "/api/blogs/1/comments/1", "", http.StatusUnauthorized},
+			{http.MethodPost, "/api/problems/DEMO001/editorial", "", http.StatusUnauthorized},
+			{http.MethodPut, "/api/problems/DEMO001/editorial", "", http.StatusUnauthorized},
+			{http.MethodDelete, "/api/problems/DEMO001/editorial", "", http.StatusUnauthorized},
+			{http.MethodPost, "/api/submissions", `{"username":"ahmed_cp","problem_code":"DEMO001","language":"C++","source_code":"int main(){}"}`, http.StatusServiceUnavailable},
+			{http.MethodPatch, "/api/submissions/1/judge", `{"verdict":"AC","passed_test_cases":3,"total_test_cases":3}`, http.StatusServiceUnavailable},
 		}
 		for _, tc := range mutationRoutes {
 			req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, req)
-			if rec.Code != http.StatusServiceUnavailable {
-				t.Fatalf("%s %s with nil db: got status %d, want 503 (body=%s)", tc.method, tc.path, rec.Code, rec.Body.String())
+			if rec.Code != tc.wantStatus {
+				t.Fatalf("%s %s with nil db: got status %d, want %d (body=%s)", tc.method, tc.path, rec.Code, tc.wantStatus, rec.Body.String())
 			}
 		}
 

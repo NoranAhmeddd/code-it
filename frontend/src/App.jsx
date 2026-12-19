@@ -1,9 +1,10 @@
 import React, { Suspense, lazy } from "react";
-import { createBrowserRouter, RouterProvider, Navigate } from "react-router-dom";
-import { AppProvider } from "./app/context/AppContext";
+import { createBrowserRouter, RouterProvider, Navigate, useLocation } from "react-router-dom";
+import { AppProvider, useApp } from "./app/context/AppContext";
 import MainLayout from "./app/layouts/MainLayout";
 
 // Lazy load all pages for optimal bundle and initial load speed
+const AuthPage = lazy(() => import("./app/pages/AuthPage"));
 const StudentDashboard = lazy(() => import("./app/pages/StudentDashboard"));
 const ProblemsPage = lazy(() => import("./app/pages/ProblemsPage"));
 const ProblemDetailPage = lazy(() => import("./app/pages/ProblemDetailPage"));
@@ -38,10 +39,47 @@ function PageLoader() {
   );
 }
 
+export function RequireAuth({ children }) {
+  const { isAuthenticated, authChecked } = useApp();
+  const location = useLocation();
+
+  if (!authChecked) {
+    return <PageLoader />;
+  }
+  if (!isAuthenticated) {
+    return <Navigate to="/login" replace state={{ from: location }} />;
+  }
+  return children || <MainLayout />;
+}
+
 const router = createBrowserRouter([
   {
     path: "/",
-    element: <Navigate to="/dashboard" replace />,
+    element: <Navigate to="/login" replace />,
+  },
+  {
+    path: "/login",
+    element: (
+      <Suspense fallback={<PageLoader />}>
+        <AuthPage initialMode="login" />
+      </Suspense>
+    ),
+  },
+  {
+    path: "/register",
+    element: (
+      <Suspense fallback={<PageLoader />}>
+        <AuthPage initialMode="register" />
+      </Suspense>
+    ),
+  },
+  {
+    path: "/signup",
+    element: (
+      <Suspense fallback={<PageLoader />}>
+        <AuthPage initialMode="register" />
+      </Suspense>
+    ),
   },
   {
     path: "/landing",
@@ -52,7 +90,7 @@ const router = createBrowserRouter([
     ),
   },
   {
-    element: <MainLayout />,
+    element: <RequireAuth />,
     children: [
       {
         path: "/dashboard",

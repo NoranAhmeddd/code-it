@@ -12,9 +12,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/NoranAhmeddd/code-it/backend/internal/auth"
 	"github.com/NoranAhmeddd/code-it/backend/internal/handler"
 	"github.com/NoranAhmeddd/code-it/backend/internal/middleware"
 	"github.com/NoranAhmeddd/code-it/backend/internal/model"
+	"github.com/NoranAhmeddd/code-it/backend/internal/repository"
 	"github.com/NoranAhmeddd/code-it/backend/internal/ws"
 )
 
@@ -33,6 +35,79 @@ func (s *stubStandingsCoord) ResolveRoom(_ context.Context, _ string) (string, *
 
 func (s *stubStandingsCoord) RecalculateAndBroadcast(_ context.Context, _ string, _ *int64) (*model.ContestStandingsResponse, error) {
 	return s.resp, nil
+}
+
+type stubWSContestStore struct {
+	accessByContest map[string]*repository.ContestAccessInfo
+	participants    map[int64]bool
+}
+
+func (s *stubWSContestStore) GetContests(_ context.Context, _ string, _ bool) ([]model.Contest, error) {
+	return nil, nil
+}
+
+func (s *stubWSContestStore) GetContestDetail(_ context.Context, _, _ string) (*model.ContestDetailResponse, error) {
+	return nil, nil
+}
+
+func (s *stubWSContestStore) GetParticipants(_ context.Context, _ string) ([]model.ContestParticipant, error) {
+	return nil, nil
+}
+
+func (s *stubWSContestStore) GetContestAccessInfo(_ context.Context, idOrCode string, userID int64) (*repository.ContestAccessInfo, error) {
+	base, ok := s.accessByContest[idOrCode]
+	if !ok {
+		return nil, repository.ErrNotFound
+	}
+	copyInfo := *base
+	copyInfo.IsParticipant = s.participants[userID]
+	return &copyInfo, nil
+}
+
+func (s *stubWSContestStore) RegisterParticipant(_ context.Context, _, _ string) error {
+	return nil
+}
+
+func (s *stubWSContestStore) UnregisterParticipant(_ context.Context, _, _ string) error {
+	return nil
+}
+
+type stubWSUserLookup struct {
+	users map[int64]*model.AuthUser
+}
+
+func (s *stubWSUserLookup) GetAuthUserByID(_ context.Context, userID int64) (*model.AuthUser, error) {
+	u, ok := s.users[userID]
+	if !ok {
+		return nil, repository.ErrNotFound
+	}
+	return u, nil
+}
+
+func issueTestWSTicket(t *testing.T, serverURL, jwtToken string) string {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodPost, serverURL+"/api/ws/ticket", nil)
+	if err != nil {
+		t.Fatalf("new ticket request: %v", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+jwtToken)
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("ticket request failed: %v", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("ticket status=%d want 200", resp.StatusCode)
+	}
+	var out struct {
+		Ticket string `json:"ticket"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		t.Fatalf("decode ticket: %v", err)
+	}
+	return out.Ticket
 }
 
 func dialTestWebSocket(t *testing.T, serverURL, path string) (net.Conn, *bufio.Reader) {
@@ -92,7 +167,7 @@ func readServerTextFrame(t *testing.T, conn net.Conn, br *bufio.Reader) []byte {
 	return payload
 }
 
-func TestContestRoomWebSocketSnapshotAndBroadcastThroughMiddleware(t *testing.T) {
+func TestContestRoomWebSocketAuthorizationAndBroadcast(t *testing.T) {
 	hub := ws.NewStandingsHub()
 	coord := &stubStandingsCoord{
 		roomKey: "contest:1",
@@ -108,9 +183,35 @@ func TestContestRoomWebSocketSnapshotAndBroadcastThroughMiddleware(t *testing.T)
 		},
 	}
 
-	h := handler.NewContestHandlerWithDeps(nil, coord, hub, "*")
+	cStore := &stubWSContestStore{
+		accessByContest: map[string]*repository.ContestAccessInfo{
+			"DEMO-CF-001": {ContestID: 1, ReviewStatus: "approved", Status: "active"},
+			"1":           {ContestID: 1, ReviewStatus: "approved", Status: "active"},
+			"PENDING-1":   {ContestID: 2, ReviewStatus: "pending", Status: "upcoming"},
+			"CANCELLED-1": {ContestID: 3, ReviewStatus: "approved", Status: "cancelled"},
+		},
+		participants: map[int64]bool{
+			4: true, // ahmed_cp is registered
+		},
+	}
+	userLookup := &stubWSUserLookup{
+		users: map[int64]*model.AuthUser{
+			4: {UserID: 4, Username: "ahmed_cp", Role: model.RoleUser, IsActive: true},
+			5: {UserID: 5, Username: "outsider", Role: model.RoleUser, IsActive: true},
+			1: {UserID: 1, Username: "admin_demo", Role: model.RoleAdmin, IsActive: true},
+		},
+	}
+
+	tokens := auth.NewTokenManager("test-ws-secret", time.Hour)
+	tickets := auth.NewWSTicketManager(time.Minute)
+	h := handler.NewContestHandlerWithDeps(cStore, coord, hub, "*").WithWSAuth(tokens, tickets, userLookup)
+
+	requireAuth := middleware.Authenticate(tokens, userLookup)
 	wsMux := http.NewServeMux()
+	wsMux.Handle("POST /api/ws/ticket", requireAuth(http.HandlerFunc(h.IssueWSTicket)))
 	wsMux.HandleFunc("GET /api/ws/contests/{id}", h.ServeStandingsWS)
+	wsMux.HandleFunc("GET /ws/contests/{id}", h.ServeStandingsWS)
+
 	mux := middleware.Chain(
 		wsMux,
 		middleware.Recover,
@@ -121,10 +222,69 @@ func TestContestRoomWebSocketSnapshotAndBroadcastThroughMiddleware(t *testing.T)
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
-	conn1, br1 := dialTestWebSocket(t, srv.URL, "/api/ws/contests/DEMO-CF-001")
+	participantJWT, _ := tokens.GenerateToken(4, "ahmed_cp", model.RoleUser)
+	outsiderJWT, _ := tokens.GenerateToken(5, "outsider", model.RoleUser)
+	adminJWT, _ := tokens.GenerateToken(1, "admin_demo", model.RoleAdmin)
+
+	// 1. Unauthenticated WS request -> 401
+	unauthResp, err := http.Get(srv.URL + "/api/ws/contests/DEMO-CF-001")
+	if err != nil {
+		t.Fatalf("unauth GET failed: %v", err)
+	}
+	unauthResp.Body.Close()
+	if unauthResp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated WS status=%d want 401", unauthResp.StatusCode)
+	}
+
+	// 2. Authenticated non-participant User -> 403
+	outsiderTicket := issueTestWSTicket(t, srv.URL, outsiderJWT)
+	outsiderResp, err := http.Get(srv.URL + "/api/ws/contests/DEMO-CF-001?ticket=" + outsiderTicket)
+	if err != nil {
+		t.Fatalf("outsider GET failed: %v", err)
+	}
+	outsiderResp.Body.Close()
+	if outsiderResp.StatusCode != http.StatusForbidden {
+		t.Fatalf("non-participant WS status=%d want 403", outsiderResp.StatusCode)
+	}
+
+	// 3. Reusing consumed ticket -> 401
+	reusedResp, err := http.Get(srv.URL + "/api/ws/contests/DEMO-CF-001?ticket=" + outsiderTicket)
+	if err != nil {
+		t.Fatalf("reused GET failed: %v", err)
+	}
+	reusedResp.Body.Close()
+	if reusedResp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("reused ticket WS status=%d want 401", reusedResp.StatusCode)
+	}
+
+	// 4. Unapproved / cancelled / missing contests rejected before upgrade
+	for _, tc := range []struct {
+		code       string
+		wantStatus int
+	}{
+		{"PENDING-1", http.StatusForbidden},
+		{"CANCELLED-1", http.StatusForbidden},
+		{"NONEXISTENT", http.StatusNotFound},
+	} {
+		admTicket := issueTestWSTicket(t, srv.URL, adminJWT)
+		resp, err := http.Get(srv.URL + "/api/ws/contests/" + tc.code + "?ticket=" + admTicket)
+		if err != nil {
+			t.Fatalf("%s GET failed: %v", tc.code, err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != tc.wantStatus {
+			t.Fatalf("%s WS status=%d want %d", tc.code, resp.StatusCode, tc.wantStatus)
+		}
+	}
+
+	// 5. Registered participant and Admin connect to same room via short-lived tickets
+	partTicket := issueTestWSTicket(t, srv.URL, participantJWT)
+	admTicket := issueTestWSTicket(t, srv.URL, adminJWT)
+
+	conn1, br1 := dialTestWebSocket(t, srv.URL, "/api/ws/contests/DEMO-CF-001?ticket="+partTicket)
 	defer conn1.Close()
 
-	conn2, br2 := dialTestWebSocket(t, srv.URL, "/api/ws/contests/1")
+	conn2, br2 := dialTestWebSocket(t, srv.URL, "/ws/contests/1?ticket="+admTicket)
 	defer conn2.Close()
 
 	snapBytes := readServerTextFrame(t, conn1, br1)

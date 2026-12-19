@@ -3,11 +3,23 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/NoranAhmeddd/code-it/backend/internal/model"
+	mssql "github.com/microsoft/go-mssqldb"
+)
+
+var (
+	ErrAlreadyRegistered     = errors.New("user is already registered for this contest")
+	ErrNotRegistered         = errors.New("user is not registered for this contest")
+	ErrContestNotApproved    = errors.New("contest is not approved for registration")
+	ErrContestEnded          = errors.New("contest has already ended")
+	ErrContestCancelled      = errors.New("contest has been cancelled")
+	ErrContestAlreadyStarted = errors.New("contest has already started")
+	ErrContestNotStarted     = errors.New("contest has not started yet")
 )
 
 type ContestRepository struct {
@@ -126,9 +138,13 @@ func (r *ContestRepository) GetContests(ctx context.Context, username string, in
 		c.CreatedAt = formatTimeISO(createdT)
 		c.YourRank = nullIntPtr(yourRank)
 		c.RatingChange = nullIntPtr(ratingChange)
-		c.Problems = probMap[c.ContestID]
-		if c.Problems == nil {
+		if time.Now().UTC().Before(startT.UTC()) {
 			c.Problems = []string{}
+		} else {
+			c.Problems = probMap[c.ContestID]
+			if c.Problems == nil {
+				c.Problems = []string{}
+			}
 		}
 		contests = append(contests, c)
 	}
@@ -164,6 +180,11 @@ func (r *ContestRepository) GetContestDetail(ctx context.Context, idOrCode, user
 		Problems:    []model.ContestProblemItem{},
 		Standings:   []model.ContestStandingRow{},
 		Submissions: []model.Submission{},
+	}
+
+	if startT, perr := time.Parse(time.RFC3339, target.StartTime); perr == nil && time.Now().UTC().Before(startT.UTC()) {
+		resp.Contest.Problems = []string{}
+		return resp, nil
 	}
 
 	// Problems in contest
@@ -399,30 +420,207 @@ func (r *ContestRepository) UpdateContestReviewStatus(ctx context.Context, idOrC
 	return nil
 }
 
+type ContestAccessInfo struct {
+	ContestID     int64
+	ReviewStatus  string
+	Status        string
+	IsParticipant bool
+}
+
+func (r *ContestRepository) GetContestAccessInfo(ctx context.Context, idOrCode string, userID int64) (*ContestAccessInfo, error) {
+	if r == nil || r.db == nil {
+		return nil, ErrNilDB
+	}
+
+	var info ContestAccessInfo
+	err := r.db.QueryRowContext(ctx, `
+		SELECT TOP 1
+			c.contest_id,
+			c.review_status,
+			c.status,
+			CASE WHEN EXISTS (
+				SELECT 1
+				FROM dbo.contest_participants cp
+				WHERE cp.contest_id = c.contest_id AND cp.user_id = @p2
+			) THEN CAST(1 AS BIT) ELSE CAST(0 AS BIT) END AS is_participant
+		FROM dbo.contests c
+		WHERE c.contest_code = @p1 OR c.contest_id = TRY_CAST(@p1 AS BIGINT)
+	`, strings.TrimSpace(idOrCode), userID).Scan(
+		&info.ContestID, &info.ReviewStatus, &info.Status, &info.IsParticipant,
+	)
+	if err == sql.ErrNoRows {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &info, nil
+}
+
+func validateContestRegistration(reviewStatus, status string, endTime, now time.Time) error {
+	if !strings.EqualFold(strings.TrimSpace(reviewStatus), "approved") {
+		return ErrContestNotApproved
+	}
+	if strings.EqualFold(strings.TrimSpace(status), "cancelled") {
+		return ErrContestCancelled
+	}
+	if strings.EqualFold(strings.TrimSpace(status), "past") || !now.UTC().Before(endTime.UTC()) {
+		return ErrContestEnded
+	}
+	return nil
+}
+
+func validateContestUnregistration(status string, startTime, now time.Time) error {
+	if !strings.EqualFold(strings.TrimSpace(status), "upcoming") || !now.UTC().Before(startTime.UTC()) {
+		return ErrContestAlreadyStarted
+	}
+	return nil
+}
+
+func (r *ContestRepository) GetParticipants(ctx context.Context, idOrCode string) ([]model.ContestParticipant, error) {
+	if r == nil || r.db == nil {
+		return nil, ErrNilDB
+	}
+
+	cid, err := resolveContestID(ctx, r.db, strings.TrimSpace(idOrCode))
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT cp.user_id, u.username, u.rating, cp.registered_at
+		FROM dbo.contest_participants cp
+		INNER JOIN dbo.users u ON u.user_id = cp.user_id
+		WHERE cp.contest_id = @p1
+		ORDER BY cp.registered_at ASC, cp.participant_id ASC
+	`, cid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	participants := make([]model.ContestParticipant, 0)
+	for rows.Next() {
+		var p model.ContestParticipant
+		var registeredAt time.Time
+		if err := rows.Scan(&p.UserID, &p.Username, &p.Rating, &registeredAt); err != nil {
+			return nil, err
+		}
+		p.RegisteredAt = formatTimeISO(registeredAt)
+		participants = append(participants, p)
+	}
+	return participants, rows.Err()
+}
+
 func (r *ContestRepository) RegisterParticipant(ctx context.Context, idOrCode, username string) error {
 	if r == nil || r.db == nil {
 		return ErrNilDB
 	}
-	cid, err := resolveContestID(ctx, r.db, idOrCode)
-	if err != nil {
-		return err
-	}
-	uid, err := resolveUserID(ctx, r.db, username)
-	if err != nil {
-		return err
+
+	return WithTx(ctx, r.db, func(tx *sql.Tx) error {
+		var cid int64
+		var startTime, endTime time.Time
+		var reviewStatus, status string
+		err := tx.QueryRowContext(ctx, `
+			SELECT TOP 1 contest_id, start_time, end_time, review_status, status
+			FROM dbo.contests WITH (UPDLOCK, HOLDLOCK)
+			WHERE contest_code = @p1 OR contest_id = TRY_CAST(@p1 AS BIGINT)
+		`, strings.TrimSpace(idOrCode)).Scan(&cid, &startTime, &endTime, &reviewStatus, &status)
+		if err == sql.ErrNoRows {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+
+		if err := validateContestRegistration(reviewStatus, status, endTime, time.Now().UTC()); err != nil {
+			return err
+		}
+
+		uid, err := resolveUserID(ctx, tx, strings.TrimSpace(username))
+		if err != nil {
+			if err == sql.ErrNoRows {
+				return ErrNotFound
+			}
+			return err
+		}
+
+		var exists int
+		if err := tx.QueryRowContext(ctx, `
+			SELECT COUNT(*)
+			FROM dbo.contest_participants WITH (UPDLOCK, HOLDLOCK)
+			WHERE contest_id = @p1 AND user_id = @p2
+		`, cid, uid).Scan(&exists); err != nil {
+			return err
+		}
+		if exists > 0 {
+			return ErrAlreadyRegistered
+		}
+
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO dbo.contest_participants (contest_id, user_id) VALUES (@p1, @p2)
+		`, cid, uid); err != nil {
+			var sqlErr mssql.Error
+			if errors.As(err, &sqlErr) && (sqlErr.Number == 2627 || sqlErr.Number == 2601) {
+				return ErrAlreadyRegistered
+			}
+			return err
+		}
+
+		return nil
+	})
+}
+
+func (r *ContestRepository) UnregisterParticipant(ctx context.Context, idOrCode, username string) error {
+	if r == nil || r.db == nil {
+		return ErrNilDB
 	}
 
-	var exists int
-	if err := r.db.QueryRowContext(ctx, `
-		SELECT COUNT(*) FROM dbo.contest_participants WHERE contest_id = @p1 AND user_id = @p2
-	`, cid, uid).Scan(&exists); err != nil {
-		return err
-	}
-	if exists > 0 {
+	return WithTx(ctx, r.db, func(tx *sql.Tx) error {
+		var cid int64
+		var startTime time.Time
+		var status string
+		err := tx.QueryRowContext(ctx, `
+			SELECT TOP 1 contest_id, start_time, status
+			FROM dbo.contests WITH (UPDLOCK, HOLDLOCK)
+			WHERE contest_code = @p1 OR contest_id = TRY_CAST(@p1 AS BIGINT)
+		`, strings.TrimSpace(idOrCode)).Scan(&cid, &startTime, &status)
+		if err == sql.ErrNoRows {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+
+		if err := validateContestUnregistration(status, startTime, time.Now().UTC()); err != nil {
+			return err
+		}
+
+		uid, err := resolveUserID(ctx, tx, strings.TrimSpace(username))
+		if err != nil {
+			if err == sql.ErrNoRows {
+				return ErrNotFound
+			}
+			return err
+		}
+
+		res, err := tx.ExecContext(ctx, `
+			DELETE FROM dbo.contest_participants
+			WHERE contest_id = @p1 AND user_id = @p2
+		`, cid, uid)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return ErrNotRegistered
+		}
 		return nil
-	}
-	_, err = r.db.ExecContext(ctx, `
-		INSERT INTO dbo.contest_participants (contest_id, user_id) VALUES (@p1, @p2)
-	`, cid, uid)
-	return err
+	})
 }
