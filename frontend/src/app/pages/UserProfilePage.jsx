@@ -268,15 +268,35 @@ function UserProfileContent({ username }) {
   const fileInputRef = useRef(null);
   const settingsFileInputRef = useRef(null);
 
+  const resolveCountryName = (rawCountry) => {
+    if (!rawCountry) return "";
+    const trimmed = String(rawCountry).trim();
+    const byCode = COUNTRIES.find((c) => c.code.toLowerCase() === trimmed.toLowerCase());
+    if (byCode) return byCode.name;
+    const byName = COUNTRIES.find((c) => c.name.toLowerCase() === trimmed.toLowerCase());
+    return byName ? byName.name : trimmed;
+  };
+
+  const resolveCountryCode = (rawCountry) => {
+    if (!rawCountry) return "";
+    const trimmed = String(rawCountry).trim();
+    const byName = COUNTRIES.find((c) => c.name.toLowerCase() === trimmed.toLowerCase());
+    if (byName) return byName.code.toUpperCase();
+    if (/^[A-Za-z]{2,5}$/.test(trimmed)) return trimmed.toUpperCase();
+    return "";
+  };
+
   // Settings form state
   const [settingsHandle, setSettingsHandle] = useState(user.username || "");
   const [settingsName, setSettingsName] = useState(user.displayName || "");
   const [settingsEmail, setSettingsEmail] = useState(user.email || "");
-  const [settingsCountry, setSettingsCountry] = useState(user.country || "");
+  const [settingsCountry, setSettingsCountry] = useState(resolveCountryName(user.country));
   const [settingsFlag, setSettingsFlag] = useState(user.flag || "");
   const [settingsUniversity, setSettingsUniversity] = useState(user.university || "");
   const [settingsBio, setSettingsBio] = useState(user.bio || "");
   const [settingsAvatar, setSettingsAvatar] = useState(user.avatar || "");
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileSaveError, setProfileSaveError] = useState("");
 
   // Privacy checkboxes state (Block everyone from seeing friends I added / who added me)
   const [hideFriendsAdded, setHideFriendsAdded] = useState(Boolean(user.hideFriendsAdded));
@@ -286,7 +306,7 @@ function UserProfileContent({ username }) {
     setSettingsHandle(user.username || "");
     setSettingsName(user.displayName || "");
     setSettingsEmail(user.email || "");
-    setSettingsCountry(user.country || "");
+    setSettingsCountry(resolveCountryName(user.country));
     setSettingsFlag(user.flag || "");
     setSettingsUniversity(user.university || "");
     setSettingsBio(user.bio || "");
@@ -324,14 +344,22 @@ function UserProfileContent({ username }) {
     }
 
     const reader = new FileReader();
-    reader.onload = (event) => {
+    reader.onload = async (event) => {
       const dataUrl = event.target.result;
       setSettingsAvatar(dataUrl);
       if (isSelf) {
-        updateProfile({ avatar: dataUrl });
+        try {
+          setProfileSaveError("");
+          const updated = await updateProfile({ avatar: dataUrl });
+          if (updated) {
+            setProfileData(updated);
+          }
+          setProfileSuccessMsg("Profile photo updated successfully!");
+          setTimeout(() => setProfileSuccessMsg(""), 4000);
+        } catch (err) {
+          setProfileSaveError(err.message || "Failed to update profile photo.");
+        }
       }
-      setProfileSuccessMsg("Profile photo updated successfully from local file!");
-      setTimeout(() => setProfileSuccessMsg(""), 4000);
     };
     reader.readAsDataURL(file);
   };
@@ -425,22 +453,34 @@ function UserProfileContent({ username }) {
   };
 
   // Handle Profile Update
-  const handleSaveSettings = (e) => {
+  const handleSaveSettings = async (e) => {
     e.preventDefault();
-    updateProfile({
-      username: settingsHandle,
-      displayName: settingsName,
-      email: settingsEmail,
-      country: settingsCountry,
-      flag: settingsFlag,
-      university: settingsUniversity,
-      bio: settingsBio,
-      avatar: settingsAvatar,
-      hideFriendsAdded,
-      hideWhoAddedMe,
-    });
-    setProfileSuccessMsg("Profile details successfully updated!");
-    setTimeout(() => setProfileSuccessMsg(""), 4000);
+    setSavingProfile(true);
+    setProfileSaveError("");
+    setProfileSuccessMsg("");
+    try {
+      const payload = {
+        username: settingsHandle,
+        displayName: settingsName,
+        email: settingsEmail,
+        countryCode: resolveCountryCode(settingsCountry),
+        university: settingsUniversity,
+        bio: settingsBio,
+        avatar: settingsAvatar || "",
+        hideFriendsAdded,
+        hideWhoAddedMe,
+      };
+      const updated = await updateProfile(payload);
+      if (updated) {
+        setProfileData(updated);
+      }
+      setProfileSuccessMsg("Profile details successfully saved to database!");
+      setTimeout(() => setProfileSuccessMsg(""), 4000);
+    } catch (err) {
+      setProfileSaveError(err.message || "Failed to save profile details.");
+    } finally {
+      setSavingProfile(false);
+    }
   };
 
   // Handle Password Update
@@ -1679,12 +1719,20 @@ function UserProfileContent({ username }) {
                 </div>
               </div>
 
+              {profileSaveError && (
+                <div className="p-3 rounded-lg bg-rose-950/60 border border-rose-500/40 text-rose-300 text-xs flex items-center gap-2">
+                  <AlertCircle size={14} className="shrink-0" />
+                  <span>{profileSaveError}</span>
+                </div>
+              )}
+
               <div className="pt-2">
                 <button
                   type="submit"
-                  className="px-5 py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-lg transition shadow-md shadow-blue-500/20"
+                  disabled={savingProfile}
+                  className="px-5 py-2.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-bold rounded-lg transition shadow-md shadow-blue-500/20"
                 >
-                  Save Profile Changes
+                  {savingProfile ? "Saving..." : "Save Profile Changes"}
                 </button>
               </div>
             </form>
@@ -1708,17 +1756,23 @@ function UserProfileContent({ username }) {
                 <input
                   type="checkbox"
                   checked={hideFriendsAdded}
-                  onChange={(e) => {
+                  onChange={async (e) => {
                     const val = e.target.checked;
                     setHideFriendsAdded(val);
                     if (isSelf) {
-                      updateProfile({ hideFriendsAdded: val });
-                      setProfileSuccessMsg(
-                        val
-                          ? "Blocked everyone from seeing friends you added (Following)."
-                          : "Friends you added are now visible to other users.",
-                      );
-                      setTimeout(() => setProfileSuccessMsg(""), 4000);
+                      try {
+                        const updated = await updateProfile({ hideFriendsAdded: val });
+                        if (updated) setProfileData(updated);
+                        setProfileSuccessMsg(
+                          val
+                            ? "Blocked everyone from seeing friends you added (Following)."
+                            : "Friends you added are now visible to other users.",
+                        );
+                        setTimeout(() => setProfileSuccessMsg(""), 4000);
+                      } catch (err) {
+                        setHideFriendsAdded(!val);
+                        setProfileSaveError(err.message || "Failed to update privacy setting.");
+                      }
                     }
                   }}
                   className="mt-0.5 w-4 h-4 rounded border-slate-700 bg-slate-900 text-blue-600 focus:ring-blue-500 cursor-pointer"
@@ -1744,17 +1798,23 @@ function UserProfileContent({ username }) {
                 <input
                   type="checkbox"
                   checked={hideWhoAddedMe}
-                  onChange={(e) => {
+                  onChange={async (e) => {
                     const val = e.target.checked;
                     setHideWhoAddedMe(val);
                     if (isSelf) {
-                      updateProfile({ hideWhoAddedMe: val });
-                      setProfileSuccessMsg(
-                        val
-                          ? "Blocked everyone from seeing who added you as a friend (Followers)."
-                          : "Followers who added you are now visible to other users.",
-                      );
-                      setTimeout(() => setProfileSuccessMsg(""), 4000);
+                      try {
+                        const updated = await updateProfile({ hideWhoAddedMe: val });
+                        if (updated) setProfileData(updated);
+                        setProfileSuccessMsg(
+                          val
+                            ? "Blocked everyone from seeing who added you as a friend (Followers)."
+                            : "Followers who added you are now visible to other users.",
+                        );
+                        setTimeout(() => setProfileSuccessMsg(""), 4000);
+                      } catch (err) {
+                        setHideWhoAddedMe(!val);
+                        setProfileSaveError(err.message || "Failed to update privacy setting.");
+                      }
                     }
                   }}
                   className="mt-0.5 w-4 h-4 rounded border-slate-700 bg-slate-900 text-purple-600 focus:ring-purple-500 cursor-pointer"

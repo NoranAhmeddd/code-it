@@ -9,6 +9,7 @@ type BlogComment struct {
 	AuthorAvatar *string `json:"author_avatar"`
 	Content      string  `json:"content"`
 	UpvotesCount int     `json:"upvotes_count"`
+	LikedByMe    bool    `json:"liked_by_me"`
 	CreatedAt    string  `json:"created_at"`
 	UpdatedAt    string  `json:"updated_at,omitempty"`
 }
@@ -29,17 +30,33 @@ type Blog struct {
 	CreatedAt     string        `json:"created_at"`
 	UpdatedAt     string        `json:"updated_at,omitempty"`
 	Tags          []string      `json:"tags"`
+	LikesCount    int           `json:"likes_count"`
+	LikedByMe     bool          `json:"liked_by_me"`
 	CommentsCount int           `json:"comments_count"`
 	Comments      []BlogComment `json:"comments,omitempty"`
 }
 
 type BlogQueryParams struct {
-	Page     int
-	Limit    int
-	Category string
-	Status   string
-	Search   string
-	Author   string
+	Page         int
+	Limit        int
+	Category     string
+	Status       string
+	Search       string
+	Author       string
+	ViewerUserID int64
+}
+
+type BlogLikeResponse struct {
+	BlogID     int64 `json:"blog_id"`
+	LikesCount int   `json:"likes_count"`
+	Liked      bool  `json:"liked"`
+}
+
+type CommentLikeResponse struct {
+	CommentID    int64 `json:"comment_id"`
+	BlogID       int64 `json:"blog_id"`
+	UpvotesCount int   `json:"upvotes_count"`
+	Liked        bool  `json:"liked"`
 }
 
 type PaginatedBlogsResponse struct {

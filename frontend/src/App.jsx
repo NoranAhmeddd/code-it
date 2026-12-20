@@ -40,11 +40,37 @@ function PageLoader() {
 }
 
 export function RequireAuth({ children }) {
-  const { isAuthenticated, authChecked } = useApp();
+  const { isAuthenticated, authChecked, authError, retryAuth, logout } = useApp();
   const location = useLocation();
 
   if (!authChecked) {
     return <PageLoader />;
+  }
+  if (authError) {
+    return (
+      <div className="min-h-screen bg-gray-950 flex items-center justify-center p-4">
+        <div className="max-w-md w-full bg-slate-900 border border-rose-500/40 rounded-xl p-6 space-y-4 text-center">
+          <div className="text-sm font-bold text-white">Unable to connect to CodeArena</div>
+          <p className="text-xs text-slate-400">{authError}</p>
+          <div className="flex items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={retryAuth}
+              className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold rounded-lg transition"
+            >
+              Retry
+            </button>
+            <button
+              type="button"
+              onClick={logout}
+              className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-lg transition"
+            >
+              Go to Login
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   }
   if (!isAuthenticated) {
     return <Navigate to="/login" replace state={{ from: location }} />;
@@ -129,6 +155,14 @@ const router = createBrowserRouter([
         element: (
           <Suspense fallback={<PageLoader />}>
             <ContestDetailPage />
+          </Suspense>
+        ),
+      },
+      {
+        path: "/contests/:contestId/problems/:id",
+        element: (
+          <Suspense fallback={<PageLoader />}>
+            <ProblemDetailPage />
           </Suspense>
         ),
       },

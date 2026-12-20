@@ -81,6 +81,31 @@ const USER_MAP = {
   admin: MOCK_ADMIN,
 };
 
+const EMPTY_AUTH_USER = {
+  id: "",
+  username: "",
+  displayName: "",
+  email: "",
+  avatar: null,
+  country: "",
+  flag: "",
+  university: "",
+  rating: 0,
+  maxRating: 0,
+  rank: "Unrated",
+  globalRank: 0,
+  problemsSolved: 0,
+  contestsParticipated: 0,
+  streak: 0,
+  joinedDate: "",
+  friends: [],
+  followers: [],
+  bio: "",
+  contribution: 0,
+  hideFriendsAdded: false,
+  hideWhoAddedMe: false,
+};
+
 const savedPlatformMode =
   typeof window !== "undefined"
     ? localStorage.getItem("cp_platform_mode") || "competitive"
@@ -93,6 +118,7 @@ const initialState = {
   authToken: initialAuthToken,
   isAuthenticated: false,
   authChecked: !initialAuthToken,
+  authError: "",
   currentUser: MOCK_STUDENT,
   userRole: "student",
   sidebarOpen: true,
@@ -337,9 +363,10 @@ function appReducer(state, action) {
         authToken: token,
         isAuthenticated: true,
         authChecked: true,
+        authError: "",
         userRole: mappedRole,
         currentUser: {
-          ...state.currentUser,
+          ...EMPTY_AUTH_USER,
           ...user,
         },
       };
@@ -350,11 +377,25 @@ function appReducer(state, action) {
         authToken: "",
         isAuthenticated: false,
         authChecked: true,
+        authError: "",
       };
     case "AUTH_CHECKED":
       return {
         ...state,
         authChecked: true,
+        authError: "",
+      };
+    case "AUTH_ERROR":
+      return {
+        ...state,
+        authChecked: true,
+        authError: action.payload || "Unable to verify session. Please retry.",
+      };
+    case "AUTH_CHECKING":
+      return {
+        ...state,
+        authChecked: false,
+        authError: "",
       };
     default:
       return state;
@@ -366,52 +407,98 @@ const AppContext = createContext(null);
 export function AppProvider({ children }) {
   const [state, dispatch] = useReducer(appReducer, initialState);
 
-  const loginSuccess = useCallback((authResult) => {
-    const token = authResult?.token || "";
-    const user = authResult?.user || null;
-    if (!token || !user) return;
-    setAuthToken(token);
-    dispatch({ type: "AUTH_SUCCESS", payload: { token, user } });
+  const hydrateCurrentUserProfile = useCallback(async (username, token, signal) => {
+    if (!username || !token) return;
+    try {
+      const profile = await api.getProfile(username, { token, signal });
+      if (signal?.aborted || !profile?.user) return;
+      dispatch({ type: "UPDATE_PROFILE", payload: profile.user });
+    } catch {
+      // Keep auth user summary if full profile fetch fails or is unavailable
+    }
   }, []);
+
+  const loginSuccess = useCallback(
+    (authResult) => {
+      const token = authResult?.token || "";
+      const user = authResult?.user || null;
+      if (!token || !user) return;
+      setAuthToken(token);
+      dispatch({ type: "AUTH_SUCCESS", payload: { token, user } });
+      hydrateCurrentUserProfile(user.username, token);
+    },
+    [hydrateCurrentUserProfile],
+  );
 
   const logout = useCallback(() => {
     clearAuthToken();
     dispatch({ type: "AUTH_LOGOUT" });
   }, []);
 
+  const verifyStoredSession = useCallback(
+    (signal) => {
+      const token = getAuthToken();
+      if (!token) {
+        dispatch({ type: "AUTH_CHECKED" });
+        return;
+      }
+
+      dispatch({ type: "AUTH_CHECKING" });
+      api
+        .getCurrentUser({ token, signal })
+        .then((user) => {
+          if (signal?.aborted) return;
+          if (!user) {
+            clearAuthToken();
+            dispatch({ type: "AUTH_LOGOUT" });
+            return;
+          }
+          dispatch({ type: "AUTH_SUCCESS", payload: { token, user } });
+          hydrateCurrentUserProfile(user.username, token, signal);
+        })
+        .catch((err) => {
+          if (signal?.aborted || err?.name === "AbortError") return;
+          if (err?.status === 401 || err?.status === 403) {
+            clearAuthToken();
+            dispatch({ type: "AUTH_LOGOUT" });
+            return;
+          }
+          dispatch({
+            type: "AUTH_ERROR",
+            payload: err?.message || "Unable to reach the server. Please retry.",
+          });
+        });
+    },
+    [hydrateCurrentUserProfile],
+  );
+
   useEffect(() => {
-    const token = getAuthToken();
-    if (!token) {
-      dispatch({ type: "AUTH_CHECKED" });
-      return;
-    }
-
     const controller = new AbortController();
-    api
-      .getCurrentUser({ token, signal: controller.signal })
-      .then((user) => {
-        if (controller.signal.aborted) return;
-        if (!user) {
-          clearAuthToken();
-          dispatch({ type: "AUTH_LOGOUT" });
-          return;
-        }
-        dispatch({ type: "AUTH_SUCCESS", payload: { token, user } });
-      })
-      .catch((err) => {
-        if (controller.signal.aborted || err?.name === "AbortError") return;
-        if (err?.status === 401 || err?.status === 403) {
-          clearAuthToken();
-        }
-        dispatch({ type: "AUTH_LOGOUT" });
-      });
-
+    verifyStoredSession(controller.signal);
     return () => controller.abort();
-  }, []);
+  }, [verifyStoredSession]);
+
+  const retryAuth = useCallback(() => {
+    verifyStoredSession();
+  }, [verifyStoredSession]);
 
   const setPlatformMode = (mode) => dispatch({ type: "SET_PLATFORM_MODE", payload: mode });
   const setRole = (role) => dispatch({ type: "SET_ROLE", payload: role });
-  const updateProfile = (data) => dispatch({ type: "UPDATE_PROFILE", payload: data });
+  const updateProfile = useCallback(
+    async (data) => {
+      const token = state.authToken || getAuthToken();
+      if (state.isAuthenticated && token) {
+        const updated = await api.updateProfile(state.currentUser?.username, data, { token });
+        if (updated?.user) {
+          dispatch({ type: "UPDATE_PROFILE", payload: updated.user });
+          return updated;
+        }
+      }
+      dispatch({ type: "UPDATE_PROFILE", payload: data });
+      return null;
+    },
+    [state.isAuthenticated, state.authToken, state.currentUser?.username],
+  );
   const toggleFriend = (handle) => dispatch({ type: "TOGGLE_FRIEND", payload: handle });
   const toggleFavorite = (probId) => dispatch({ type: "TOGGLE_FAVORITE", payload: probId });
   const addSubmission = (sub) => dispatch({ type: "ADD_SUBMISSION", payload: sub });
@@ -459,6 +546,7 @@ export function AppProvider({ children }) {
     ...state,
     loginSuccess,
     logout,
+    retryAuth,
     setPlatformMode,
     setRole,
     updateProfile,

@@ -104,7 +104,7 @@ describe("ProblemDetailPage submission & playground integration", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText(/Sum of Two Numbers/)).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: /Sum of Two Numbers/ })).toBeInTheDocument();
     });
 
     fireEvent.change(screen.getByLabelText("Compiler:"), { target: { value: "Python" } });

@@ -615,7 +615,7 @@
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="t_USERS" value="USERS" style="shape=table;startSize=30;container=1;collapsible=0;childLayout=tableLayout;fixedRows=1;rowLines=0;fontStyle=1;align=center;resizeLast=1;fillColor=#1e3a5f;strokeColor=#60a5fa;fontColor=#ffffff;fontSize=13;" parent="1" vertex="1">
-          <mxGeometry x="80" y="80" width="260" height="366" as="geometry" />
+          <mxGeometry x="80" y="80" width="260" height="394" as="geometry" />
         </mxCell>
         <mxCell id="r_USERS_0" value="" style="shape=tableRow;horizontal=0;startSize=0;swimlaneHead=0;swimlaneBody=0;fillColor=none;collapsible=0;dropTarget=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11;fontColor=#e5e7eb;strokeColor=#334155;" parent="t_USERS" vertex="1">
           <mxGeometry y="30" width="260" height="28" as="geometry" />
@@ -769,6 +769,19 @@
           </mxGeometry>
         </mxCell>
         <mxCell id="r_USERS_9_val" value="last_login  TIMESTAMP NULL" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=none;fontSize=11;fontColor=#e5e7eb;align=left;spacingLeft=4;" parent="r_USERS_9" vertex="1">
+          <mxGeometry x="36" width="224" height="28" as="geometry">
+            <mxRectangle width="224" height="28" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="r_USERS_12" value="" style="shape=tableRow;horizontal=0;startSize=0;swimlaneHead=0;swimlaneBody=0;fillColor=none;collapsible=0;dropTarget=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11;fontColor=#e5e7eb;strokeColor=#334155;" parent="t_USERS" vertex="1">
+          <mxGeometry y="366" width="260" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="r_USERS_12_key" value="" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=none;fontStyle=1;fontSize=10;fontColor=#e5e7eb;" parent="r_USERS_12" vertex="1">
+          <mxGeometry width="36" height="28" as="geometry">
+            <mxRectangle width="36" height="28" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="r_USERS_12_val" value="is_email_verified  BIT DEFAULT 0" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=none;fontSize=11;fontColor=#e5e7eb;align=left;spacingLeft=4;" parent="r_USERS_12" vertex="1">
           <mxGeometry x="36" width="224" height="28" as="geometry">
             <mxRectangle width="224" height="28" as="alternateBounds" />
           </mxGeometry>
@@ -1112,7 +1125,7 @@
             <mxRectangle width="36" height="28" as="alternateBounds" />
           </mxGeometry>
         </mxCell>
-        <mxCell id="r_PROBLEMS_12_val" value="status  VARCHAR(20) DEFAULT 'pending'" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=none;fontSize=11;fontColor=#e5e7eb;align=left;spacingLeft=4;" parent="r_PROBLEMS_12" vertex="1">
+        <mxCell id="r_PROBLEMS_12_val" value="status  VARCHAR(20) DEFAULT &#39;pending&#39;" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=none;fontSize=11;fontColor=#e5e7eb;align=left;spacingLeft=4;" parent="r_PROBLEMS_12" vertex="1">
           <mxGeometry x="36" width="224" height="28" as="geometry">
             <mxRectangle width="224" height="28" as="alternateBounds" />
           </mxGeometry>
@@ -1449,7 +1462,7 @@
             <mxRectangle width="36" height="28" as="alternateBounds" />
           </mxGeometry>
         </mxCell>
-        <mxCell id="r_CONTESTS_9_val" value="scoring_type  VARCHAR(20) DEFAULT 'ICPC'" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=none;fontSize=11;fontColor=#e5e7eb;align=left;spacingLeft=4;" parent="r_CONTESTS_9" vertex="1">
+        <mxCell id="r_CONTESTS_9_val" value="scoring_type  VARCHAR(20) DEFAULT &#39;ICPC&#39;" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=none;fontSize=11;fontColor=#e5e7eb;align=left;spacingLeft=4;" parent="r_CONTESTS_9" vertex="1">
           <mxGeometry x="36" width="224" height="28" as="geometry">
             <mxRectangle width="224" height="28" as="alternateBounds" />
           </mxGeometry>
@@ -1475,7 +1488,7 @@
             <mxRectangle width="36" height="28" as="alternateBounds" />
           </mxGeometry>
         </mxCell>
-        <mxCell id="r_CONTESTS_13_val" value="review_status  VARCHAR(20) DEFAULT 'pending'" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=none;fontSize=11;fontColor=#e5e7eb;align=left;spacingLeft=4;" parent="r_CONTESTS_13" vertex="1">
+        <mxCell id="r_CONTESTS_13_val" value="review_status  VARCHAR(20) DEFAULT &#39;pending&#39;" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=none;fontSize=11;fontColor=#e5e7eb;align=left;spacingLeft=4;" parent="r_CONTESTS_13" vertex="1">
           <mxGeometry x="36" width="224" height="28" as="geometry">
             <mxRectangle width="224" height="28" as="alternateBounds" />
           </mxGeometry>
@@ -1488,7 +1501,7 @@
             <mxRectangle width="36" height="28" as="alternateBounds" />
           </mxGeometry>
         </mxCell>
-        <mxCell id="r_CONTESTS_11_val" value="status  VARCHAR(20) DEFAULT 'upcoming'" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=none;fontSize=11;fontColor=#e5e7eb;align=left;spacingLeft=4;" parent="r_CONTESTS_11" vertex="1">
+        <mxCell id="r_CONTESTS_11_val" value="status  VARCHAR(20) DEFAULT &#39;upcoming&#39;" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=none;fontSize=11;fontColor=#e5e7eb;align=left;spacingLeft=4;" parent="r_CONTESTS_11" vertex="1">
           <mxGeometry x="36" width="224" height="28" as="geometry">
             <mxRectangle width="224" height="28" as="alternateBounds" />
           </mxGeometry>
@@ -2078,7 +2091,7 @@
             <mxRectangle width="36" height="28" as="alternateBounds" />
           </mxGeometry>
         </mxCell>
-        <mxCell id="r_BLOGS_7_val" value="status  VARCHAR(20) DEFAULT 'pending'" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=none;fontSize=11;fontColor=#e5e7eb;align=left;spacingLeft=4;" parent="r_BLOGS_7" vertex="1">
+        <mxCell id="r_BLOGS_7_val" value="status  VARCHAR(20) DEFAULT &#39;pending&#39;" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=none;fontSize=11;fontColor=#e5e7eb;align=left;spacingLeft=4;" parent="r_BLOGS_7" vertex="1">
           <mxGeometry x="36" width="224" height="28" as="geometry">
             <mxRectangle width="224" height="28" as="alternateBounds" />
           </mxGeometry>
@@ -2271,6 +2284,232 @@
         </mxCell>
         <mxCell id="rel_32" value="" style="edgeStyle=entityRelationEdgeStyle;startArrow=ERmany;endArrow=ERone;strokeColor=#94a3b8;strokeWidth=1.5;exitX=1;exitY=0.5;exitConstraint=1;entryX=0;entryY=0.5;entryConstraint=1;" parent="1" source="r_BLOG_COMMENTS_2" target="r_USERS_0" edge="1">
           <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="t_EMAIL_VERIFICATION_TOKENS" value="EMAIL_VERIFICATION_TOKENS" style="shape=table;startSize=30;container=1;collapsible=0;childLayout=tableLayout;fixedRows=1;rowLines=0;fontStyle=1;align=center;resizeLast=1;fillColor=#1e3a5f;strokeColor=#60a5fa;fontColor=#ffffff;fontSize=13;" parent="1" vertex="1">
+          <mxGeometry x="40" y="-220" width="280" height="198" as="geometry" />
+        </mxCell>
+        <mxCell id="r_EMAIL_VERIFICATION_TOKENS_0" value="" style="shape=tableRow;horizontal=0;startSize=0;swimlaneHead=0;swimlaneBody=0;fillColor=none;collapsible=0;dropTarget=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11;fontColor=#e5e7eb;strokeColor=#334155;" parent="t_EMAIL_VERIFICATION_TOKENS" vertex="1">
+          <mxGeometry y="30" width="280" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="r_EMAIL_VERIFICATION_TOKENS_0_key" value="PK" style="shape=partialRectangle;connectable=0;fillColor=#fef3c7;strokeColor=#d97706;fontStyle=1;fontSize=10;fontColor=#92400e;" parent="r_EMAIL_VERIFICATION_TOKENS_0" vertex="1">
+          <mxGeometry width="40" height="28" as="geometry">
+            <mxRectangle width="40" height="28" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="r_EMAIL_VERIFICATION_TOKENS_0_val" value="token_id  BIGINT IDENTITY" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=none;fontSize=11;fontColor=#e5e7eb;align=left;spacingLeft=4;" parent="r_EMAIL_VERIFICATION_TOKENS_0" vertex="1">
+          <mxGeometry x="40" width="240" height="28" as="geometry">
+            <mxRectangle width="240" height="28" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="r_EMAIL_VERIFICATION_TOKENS_1" value="" style="shape=tableRow;horizontal=0;startSize=0;swimlaneHead=0;swimlaneBody=0;fillColor=none;collapsible=0;dropTarget=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11;fontColor=#e5e7eb;strokeColor=#334155;" parent="t_EMAIL_VERIFICATION_TOKENS" vertex="1">
+          <mxGeometry y="58" width="280" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="r_EMAIL_VERIFICATION_TOKENS_1_key" value="FK" style="shape=partialRectangle;connectable=0;fillColor=#fee2e2;strokeColor=#dc2626;fontStyle=1;fontSize=10;fontColor=#991b1b;" parent="r_EMAIL_VERIFICATION_TOKENS_1" vertex="1">
+          <mxGeometry width="40" height="28" as="geometry">
+            <mxRectangle width="40" height="28" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="r_EMAIL_VERIFICATION_TOKENS_1_val" value="user_id  BIGINT" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=none;fontSize=11;fontColor=#e5e7eb;align=left;spacingLeft=4;" parent="r_EMAIL_VERIFICATION_TOKENS_1" vertex="1">
+          <mxGeometry x="40" width="240" height="28" as="geometry">
+            <mxRectangle width="240" height="28" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="r_EMAIL_VERIFICATION_TOKENS_2" value="" style="shape=tableRow;horizontal=0;startSize=0;swimlaneHead=0;swimlaneBody=0;fillColor=none;collapsible=0;dropTarget=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11;fontColor=#e5e7eb;strokeColor=#334155;" parent="t_EMAIL_VERIFICATION_TOKENS" vertex="1">
+          <mxGeometry y="86" width="280" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="r_EMAIL_VERIFICATION_TOKENS_2_key" value="UQ" style="shape=partialRectangle;connectable=0;fillColor=#dcfce7;strokeColor=#16a34a;fontStyle=1;fontSize=10;fontColor=#166534;" parent="r_EMAIL_VERIFICATION_TOKENS_2" vertex="1">
+          <mxGeometry width="40" height="28" as="geometry">
+            <mxRectangle width="40" height="28" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="r_EMAIL_VERIFICATION_TOKENS_2_val" value="token_hash  NVARCHAR(64)" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=none;fontSize=11;fontColor=#e5e7eb;align=left;spacingLeft=4;" parent="r_EMAIL_VERIFICATION_TOKENS_2" vertex="1">
+          <mxGeometry x="40" width="240" height="28" as="geometry">
+            <mxRectangle width="240" height="28" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="r_EMAIL_VERIFICATION_TOKENS_3" value="" style="shape=tableRow;horizontal=0;startSize=0;swimlaneHead=0;swimlaneBody=0;fillColor=none;collapsible=0;dropTarget=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11;fontColor=#e5e7eb;strokeColor=#334155;" parent="t_EMAIL_VERIFICATION_TOKENS" vertex="1">
+          <mxGeometry y="114" width="280" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="r_EMAIL_VERIFICATION_TOKENS_3_key" value="" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=none;fontStyle=1;fontSize=10;fontColor=#e5e7eb;" parent="r_EMAIL_VERIFICATION_TOKENS_3" vertex="1">
+          <mxGeometry width="40" height="28" as="geometry">
+            <mxRectangle width="40" height="28" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="r_EMAIL_VERIFICATION_TOKENS_3_val" value="expires_at  DATETIME2" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=none;fontSize=11;fontColor=#e5e7eb;align=left;spacingLeft=4;" parent="r_EMAIL_VERIFICATION_TOKENS_3" vertex="1">
+          <mxGeometry x="40" width="240" height="28" as="geometry">
+            <mxRectangle width="240" height="28" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="r_EMAIL_VERIFICATION_TOKENS_4" value="" style="shape=tableRow;horizontal=0;startSize=0;swimlaneHead=0;swimlaneBody=0;fillColor=none;collapsible=0;dropTarget=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11;fontColor=#e5e7eb;strokeColor=#334155;" parent="t_EMAIL_VERIFICATION_TOKENS" vertex="1">
+          <mxGeometry y="142" width="280" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="r_EMAIL_VERIFICATION_TOKENS_4_key" value="" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=none;fontStyle=1;fontSize=10;fontColor=#e5e7eb;" parent="r_EMAIL_VERIFICATION_TOKENS_4" vertex="1">
+          <mxGeometry width="40" height="28" as="geometry">
+            <mxRectangle width="40" height="28" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="r_EMAIL_VERIFICATION_TOKENS_4_val" value="used_at  DATETIME2 NULL" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=none;fontSize=11;fontColor=#e5e7eb;align=left;spacingLeft=4;" parent="r_EMAIL_VERIFICATION_TOKENS_4" vertex="1">
+          <mxGeometry x="40" width="240" height="28" as="geometry">
+            <mxRectangle width="240" height="28" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="r_EMAIL_VERIFICATION_TOKENS_5" value="" style="shape=tableRow;horizontal=0;startSize=0;swimlaneHead=0;swimlaneBody=0;fillColor=none;collapsible=0;dropTarget=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11;fontColor=#e5e7eb;strokeColor=#334155;" parent="t_EMAIL_VERIFICATION_TOKENS" vertex="1">
+          <mxGeometry y="170" width="280" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="r_EMAIL_VERIFICATION_TOKENS_5_key" value="" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=none;fontStyle=1;fontSize=10;fontColor=#e5e7eb;" parent="r_EMAIL_VERIFICATION_TOKENS_5" vertex="1">
+          <mxGeometry width="40" height="28" as="geometry">
+            <mxRectangle width="40" height="28" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="r_EMAIL_VERIFICATION_TOKENS_5_val" value="created_at  DATETIME2" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=none;fontSize=11;fontColor=#e5e7eb;align=left;spacingLeft=4;" parent="r_EMAIL_VERIFICATION_TOKENS_5" vertex="1">
+          <mxGeometry x="40" width="240" height="28" as="geometry">
+            <mxRectangle width="240" height="28" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rel_33" value="" style="edgeStyle=entityRelationEdgeStyle;startArrow=ERmany;endArrow=ERone;strokeColor=#94a3b8;strokeWidth=1.5;exitX=1;exitY=0.5;exitConstraint=1;entryX=0;entryY=0.5;entryConstraint=1;" parent="1" source="r_EMAIL_VERIFICATION_TOKENS_1" target="r_USERS_0" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="t_PROBLEM_EDITORIALS" value="PROBLEM_EDITORIALS" style="shape=table;startSize=30;container=1;collapsible=0;childLayout=tableLayout;fixedRows=1;rowLines=0;fontStyle=1;align=center;resizeLast=1;fillColor=#1e3a5f;strokeColor=#60a5fa;fontColor=#ffffff;fontSize=13;" parent="1" vertex="1">
+          <mxGeometry x="1120" y="100" width="280" height="310" as="geometry" />
+        </mxCell>
+        <mxCell id="r_PROBLEM_EDITORIALS_0" value="" style="shape=tableRow;horizontal=0;startSize=0;swimlaneHead=0;swimlaneBody=0;fillColor=none;collapsible=0;dropTarget=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11;fontColor=#e5e7eb;strokeColor=#334155;" parent="t_PROBLEM_EDITORIALS" vertex="1">
+          <mxGeometry y="30" width="280" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="r_PROBLEM_EDITORIALS_0_key" value="PK" style="shape=partialRectangle;connectable=0;fillColor=#fef3c7;strokeColor=#d97706;fontStyle=1;fontSize=10;fontColor=#92400e;" parent="r_PROBLEM_EDITORIALS_0" vertex="1">
+          <mxGeometry width="40" height="28" as="geometry">
+            <mxRectangle width="40" height="28" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="r_PROBLEM_EDITORIALS_0_val" value="editorial_id  BIGINT IDENTITY" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=none;fontSize=11;fontColor=#e5e7eb;align=left;spacingLeft=4;" parent="r_PROBLEM_EDITORIALS_0" vertex="1">
+          <mxGeometry x="40" width="240" height="28" as="geometry">
+            <mxRectangle width="240" height="28" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="r_PROBLEM_EDITORIALS_1" value="" style="shape=tableRow;horizontal=0;startSize=0;swimlaneHead=0;swimlaneBody=0;fillColor=none;collapsible=0;dropTarget=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11;fontColor=#e5e7eb;strokeColor=#334155;" parent="t_PROBLEM_EDITORIALS" vertex="1">
+          <mxGeometry y="58" width="280" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="r_PROBLEM_EDITORIALS_1_key" value="FK,UQ" style="shape=partialRectangle;connectable=0;fillColor=#ffedd5;strokeColor=#ea580c;fontStyle=1;fontSize=9;fontColor=#9a3412;" parent="r_PROBLEM_EDITORIALS_1" vertex="1">
+          <mxGeometry width="40" height="28" as="geometry">
+            <mxRectangle width="40" height="28" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="r_PROBLEM_EDITORIALS_1_val" value="problem_id  BIGINT" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=none;fontSize=11;fontColor=#e5e7eb;align=left;spacingLeft=4;" parent="r_PROBLEM_EDITORIALS_1" vertex="1">
+          <mxGeometry x="40" width="240" height="28" as="geometry">
+            <mxRectangle width="240" height="28" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="r_PROBLEM_EDITORIALS_2" value="" style="shape=tableRow;horizontal=0;startSize=0;swimlaneHead=0;swimlaneBody=0;fillColor=none;collapsible=0;dropTarget=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11;fontColor=#e5e7eb;strokeColor=#334155;" parent="t_PROBLEM_EDITORIALS" vertex="1">
+          <mxGeometry y="86" width="280" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="r_PROBLEM_EDITORIALS_2_key" value="FK" style="shape=partialRectangle;connectable=0;fillColor=#fee2e2;strokeColor=#dc2626;fontStyle=1;fontSize=10;fontColor=#991b1b;" parent="r_PROBLEM_EDITORIALS_2" vertex="1">
+          <mxGeometry width="40" height="28" as="geometry">
+            <mxRectangle width="40" height="28" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="r_PROBLEM_EDITORIALS_2_val" value="author_id  BIGINT" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=none;fontSize=11;fontColor=#e5e7eb;align=left;spacingLeft=4;" parent="r_PROBLEM_EDITORIALS_2" vertex="1">
+          <mxGeometry x="40" width="240" height="28" as="geometry">
+            <mxRectangle width="240" height="28" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="r_PROBLEM_EDITORIALS_3" value="" style="shape=tableRow;horizontal=0;startSize=0;swimlaneHead=0;swimlaneBody=0;fillColor=none;collapsible=0;dropTarget=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11;fontColor=#e5e7eb;strokeColor=#334155;" parent="t_PROBLEM_EDITORIALS" vertex="1">
+          <mxGeometry y="114" width="280" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="r_PROBLEM_EDITORIALS_3_key" value="" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=none;fontStyle=1;fontSize=10;fontColor=#e5e7eb;" parent="r_PROBLEM_EDITORIALS_3" vertex="1">
+          <mxGeometry width="40" height="28" as="geometry">
+            <mxRectangle width="40" height="28" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="r_PROBLEM_EDITORIALS_3_val" value="title  NVARCHAR(255)" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=none;fontSize=11;fontColor=#e5e7eb;align=left;spacingLeft=4;" parent="r_PROBLEM_EDITORIALS_3" vertex="1">
+          <mxGeometry x="40" width="240" height="28" as="geometry">
+            <mxRectangle width="240" height="28" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="r_PROBLEM_EDITORIALS_4" value="" style="shape=tableRow;horizontal=0;startSize=0;swimlaneHead=0;swimlaneBody=0;fillColor=none;collapsible=0;dropTarget=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11;fontColor=#e5e7eb;strokeColor=#334155;" parent="t_PROBLEM_EDITORIALS" vertex="1">
+          <mxGeometry y="142" width="280" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="r_PROBLEM_EDITORIALS_4_key" value="" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=none;fontStyle=1;fontSize=10;fontColor=#e5e7eb;" parent="r_PROBLEM_EDITORIALS_4" vertex="1">
+          <mxGeometry width="40" height="28" as="geometry">
+            <mxRectangle width="40" height="28" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="r_PROBLEM_EDITORIALS_4_val" value="content  NVARCHAR(MAX)" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=none;fontSize=11;fontColor=#e5e7eb;align=left;spacingLeft=4;" parent="r_PROBLEM_EDITORIALS_4" vertex="1">
+          <mxGeometry x="40" width="240" height="28" as="geometry">
+            <mxRectangle width="240" height="28" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="r_PROBLEM_EDITORIALS_5" value="" style="shape=tableRow;horizontal=0;startSize=0;swimlaneHead=0;swimlaneBody=0;fillColor=none;collapsible=0;dropTarget=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11;fontColor=#e5e7eb;strokeColor=#334155;" parent="t_PROBLEM_EDITORIALS" vertex="1">
+          <mxGeometry y="170" width="280" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="r_PROBLEM_EDITORIALS_5_key" value="" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=none;fontStyle=1;fontSize=10;fontColor=#e5e7eb;" parent="r_PROBLEM_EDITORIALS_5" vertex="1">
+          <mxGeometry width="40" height="28" as="geometry">
+            <mxRectangle width="40" height="28" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="r_PROBLEM_EDITORIALS_5_val" value="time_complexity  NVARCHAR(120) NULL" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=none;fontSize=11;fontColor=#e5e7eb;align=left;spacingLeft=4;" parent="r_PROBLEM_EDITORIALS_5" vertex="1">
+          <mxGeometry x="40" width="240" height="28" as="geometry">
+            <mxRectangle width="240" height="28" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="r_PROBLEM_EDITORIALS_6" value="" style="shape=tableRow;horizontal=0;startSize=0;swimlaneHead=0;swimlaneBody=0;fillColor=none;collapsible=0;dropTarget=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11;fontColor=#e5e7eb;strokeColor=#334155;" parent="t_PROBLEM_EDITORIALS" vertex="1">
+          <mxGeometry y="198" width="280" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="r_PROBLEM_EDITORIALS_6_key" value="" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=none;fontStyle=1;fontSize=10;fontColor=#e5e7eb;" parent="r_PROBLEM_EDITORIALS_6" vertex="1">
+          <mxGeometry width="40" height="28" as="geometry">
+            <mxRectangle width="40" height="28" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="r_PROBLEM_EDITORIALS_6_val" value="space_complexity  NVARCHAR(120) NULL" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=none;fontSize=11;fontColor=#e5e7eb;align=left;spacingLeft=4;" parent="r_PROBLEM_EDITORIALS_6" vertex="1">
+          <mxGeometry x="40" width="240" height="28" as="geometry">
+            <mxRectangle width="240" height="28" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="r_PROBLEM_EDITORIALS_7" value="" style="shape=tableRow;horizontal=0;startSize=0;swimlaneHead=0;swimlaneBody=0;fillColor=none;collapsible=0;dropTarget=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11;fontColor=#e5e7eb;strokeColor=#334155;" parent="t_PROBLEM_EDITORIALS" vertex="1">
+          <mxGeometry y="226" width="280" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="r_PROBLEM_EDITORIALS_7_key" value="" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=none;fontStyle=1;fontSize=10;fontColor=#e5e7eb;" parent="r_PROBLEM_EDITORIALS_7" vertex="1">
+          <mxGeometry width="40" height="28" as="geometry">
+            <mxRectangle width="40" height="28" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="r_PROBLEM_EDITORIALS_7_val" value="is_published  BIT DEFAULT 1" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=none;fontSize=11;fontColor=#e5e7eb;align=left;spacingLeft=4;" parent="r_PROBLEM_EDITORIALS_7" vertex="1">
+          <mxGeometry x="40" width="240" height="28" as="geometry">
+            <mxRectangle width="240" height="28" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="r_PROBLEM_EDITORIALS_8" value="" style="shape=tableRow;horizontal=0;startSize=0;swimlaneHead=0;swimlaneBody=0;fillColor=none;collapsible=0;dropTarget=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11;fontColor=#e5e7eb;strokeColor=#334155;" parent="t_PROBLEM_EDITORIALS" vertex="1">
+          <mxGeometry y="254" width="280" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="r_PROBLEM_EDITORIALS_8_key" value="" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=none;fontStyle=1;fontSize=10;fontColor=#e5e7eb;" parent="r_PROBLEM_EDITORIALS_8" vertex="1">
+          <mxGeometry width="40" height="28" as="geometry">
+            <mxRectangle width="40" height="28" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="r_PROBLEM_EDITORIALS_8_val" value="created_at  DATETIMEOFFSET" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=none;fontSize=11;fontColor=#e5e7eb;align=left;spacingLeft=4;" parent="r_PROBLEM_EDITORIALS_8" vertex="1">
+          <mxGeometry x="40" width="240" height="28" as="geometry">
+            <mxRectangle width="240" height="28" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="r_PROBLEM_EDITORIALS_9" value="" style="shape=tableRow;horizontal=0;startSize=0;swimlaneHead=0;swimlaneBody=0;fillColor=none;collapsible=0;dropTarget=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11;fontColor=#e5e7eb;strokeColor=#334155;" parent="t_PROBLEM_EDITORIALS" vertex="1">
+          <mxGeometry y="282" width="280" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="r_PROBLEM_EDITORIALS_9_key" value="" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=none;fontStyle=1;fontSize=10;fontColor=#e5e7eb;" parent="r_PROBLEM_EDITORIALS_9" vertex="1">
+          <mxGeometry width="40" height="28" as="geometry">
+            <mxRectangle width="40" height="28" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="r_PROBLEM_EDITORIALS_9_val" value="updated_at  DATETIMEOFFSET" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=none;fontSize=11;fontColor=#e5e7eb;align=left;spacingLeft=4;" parent="r_PROBLEM_EDITORIALS_9" vertex="1">
+          <mxGeometry x="40" width="240" height="28" as="geometry">
+            <mxRectangle width="240" height="28" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rel_34" value="" style="edgeStyle=entityRelationEdgeStyle;startArrow=ERzeroToOne;endArrow=ERone;strokeColor=#94a3b8;strokeWidth=1.5;exitX=1;exitY=0.5;exitConstraint=1;entryX=0;entryY=0.5;entryConstraint=1;" parent="1" source="r_PROBLEM_EDITORIALS_1" target="r_PROBLEMS_0" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="rel_35" value="" style="edgeStyle=entityRelationEdgeStyle;startArrow=ERmany;endArrow=ERone;strokeColor=#94a3b8;strokeWidth=1.5;exitX=1;exitY=0.5;exitConstraint=1;entryX=0;entryY=0.5;entryConstraint=1;" parent="1" source="r_PROBLEM_EDITORIALS_2" target="r_USERS_0" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="note_DB_FUNCTIONS" value="DATABASE LOCKS, TRANSACTIONS &amp; DOMAIN FUNCTIONS (UPDATED)&#xa;───────────────────────────────────────────────────────────────&#xa;• WithTx(ctx, db, fn) — ACID SQL transaction wrapper&#xa;• sp_getapplock — Distributed mutex for contest scoring &amp; Elo&#xa;• RegisterUser / ConsumeEmailVerificationToken — SHA-256 single-use confirm&#xa;• GetAuthUserByIdentifier / UpdateLastLogin — Verified JWT login&#xa;• UpsertProblemEditorial / DeleteProblemEditorial — dbo.problem_editorials&#xa;• ComputeContestStandings / RecalculateStandingsTx — ICPC | CF | IOI&#xa;• CalculateEloRatings / ApplyContestRatingsTx — Pairwise Elo (K=32, 0..4000)&#xa;• GetUserStats / ComputeActivityStreaks — 364-day heatmap &amp; difficulty&#xa;• SendFriendRequest / AcceptFriendRequest — Friendship lifecycle&#xa;• ClaimQueuedSubmission / JudgeSubmission — C++17 Docker judge callback&#xa;• CreateBlog / UpdateBlogStatus / CreateComment — Moderated blogs" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#1e293b;strokeColor=#38bdf8;strokeWidth=1.5;fontColor=#e2e8f0;fontSize=11;align=left;verticalAlign=top;spacingTop=10;spacingLeft=12;spacingRight=10;fontFamily=Helvetica;" parent="1" vertex="1">
+          <mxGeometry x="1770" y="330" width="520" height="270" as="geometry" />
         </mxCell>
       </root>
     </mxGraphModel>

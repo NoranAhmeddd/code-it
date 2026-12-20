@@ -44,6 +44,13 @@ type BlogStore interface {
 	DeleteEditorial(ctx context.Context, problemIDOrCode string) error
 }
 
+type BlogLikeStore interface {
+	IsBlogLikedByUser(ctx context.Context, blogID, userID int64) (bool, error)
+	GetLikedCommentIDs(ctx context.Context, blogID, userID int64) (map[int64]bool, error)
+	ToggleBlogLike(ctx context.Context, blogID, userID int64) (*model.BlogLikeResponse, error)
+	ToggleCommentLike(ctx context.Context, blogID, commentID, userID int64) (*model.CommentLikeResponse, error)
+}
+
 type BlogHandler struct {
 	store BlogStore
 }
@@ -117,16 +124,22 @@ func (h *BlogHandler) ListBlogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var viewerUserID int64
+	if hasUser {
+		viewerUserID = user.UserID
+	}
+
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 
 	resp, err := h.store.ListBlogs(ctx, model.BlogQueryParams{
-		Page:     page,
-		Limit:    limit,
-		Category: category,
-		Status:   status,
-		Search:   strings.TrimSpace(q.Get("search")),
-		Author:   strings.TrimSpace(q.Get("author")),
+		Page:         page,
+		Limit:        limit,
+		Category:     category,
+		Status:       status,
+		Search:       strings.TrimSpace(q.Get("search")),
+		Author:       strings.TrimSpace(q.Get("author")),
+		ViewerUserID: viewerUserID,
 	})
 	if err != nil {
 		handleBlogRepoError(w, "list blogs", "Blog not found", err)
@@ -157,11 +170,24 @@ func (h *BlogHandler) GetBlog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	user, hasUser := middleware.UserFromContext(r.Context())
 	if !strings.EqualFold(blog.Status, "approved") {
-		user, hasUser := middleware.UserFromContext(r.Context())
 		if !hasUser || (!model.IsAdmin(user.Role) && user.UserID != blog.AuthorID) {
 			response.Error(w, http.StatusNotFound, "not_found", "Blog not found")
 			return
+		}
+	}
+
+	if hasUser {
+		if likeStore, ok := h.store.(BlogLikeStore); ok {
+			if liked, lerr := likeStore.IsBlogLikedByUser(ctx, blog.BlogID, user.UserID); lerr == nil {
+				blog.LikedByMe = liked
+			}
+			if likedComments, cerr := likeStore.GetLikedCommentIDs(ctx, blog.BlogID, user.UserID); cerr == nil {
+				for i := range blog.Comments {
+					blog.Comments[i].LikedByMe = likedComments[blog.Comments[i].CommentID]
+				}
+			}
 		}
 	}
 
@@ -411,7 +437,80 @@ func (h *BlogHandler) ListComments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if user, hasUser := middleware.UserFromContext(r.Context()); hasUser {
+		if likeStore, ok := h.store.(BlogLikeStore); ok {
+			if likedComments, cerr := likeStore.GetLikedCommentIDs(ctx, blogID, user.UserID); cerr == nil {
+				for i := range resp.Items {
+					resp.Items[i].LikedByMe = likedComments[resp.Items[i].CommentID]
+				}
+			}
+		}
+	}
+
 	response.JSON(w, http.StatusOK, resp)
+}
+
+// ToggleBlogLike toggles the authenticated user's like on a blog post.
+func (h *BlogHandler) ToggleBlogLike(w http.ResponseWriter, r *http.Request) {
+	blogID, ok := parsePositiveID(r.PathValue("id"))
+	if !ok {
+		response.Error(w, http.StatusBadRequest, "invalid_request", "Valid blog id is required")
+		return
+	}
+	user, ok := middleware.UserFromContext(r.Context())
+	if !ok {
+		response.Error(w, http.StatusUnauthorized, "unauthorized", "Authentication required")
+		return
+	}
+	likeStore, ok := h.store.(BlogLikeStore)
+	if !ok {
+		handleRepoError(w, "toggle blog like", "Blog not found", repository.ErrNilDB)
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+
+	res, err := likeStore.ToggleBlogLike(ctx, blogID, user.UserID)
+	if err != nil {
+		handleBlogRepoError(w, "toggle blog like", "Blog not found", err)
+		return
+	}
+	response.JSON(w, http.StatusOK, res)
+}
+
+// ToggleCommentLike toggles the authenticated user's like on a blog comment.
+func (h *BlogHandler) ToggleCommentLike(w http.ResponseWriter, r *http.Request) {
+	blogID, ok := parsePositiveID(r.PathValue("id"))
+	if !ok {
+		response.Error(w, http.StatusBadRequest, "invalid_request", "Valid blog id is required")
+		return
+	}
+	commentID, ok := parsePositiveID(r.PathValue("commentId"))
+	if !ok {
+		response.Error(w, http.StatusBadRequest, "invalid_request", "Valid comment id is required")
+		return
+	}
+	user, ok := middleware.UserFromContext(r.Context())
+	if !ok {
+		response.Error(w, http.StatusUnauthorized, "unauthorized", "Authentication required")
+		return
+	}
+	likeStore, ok := h.store.(BlogLikeStore)
+	if !ok {
+		handleRepoError(w, "toggle comment like", "Comment not found", repository.ErrNilDB)
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+
+	res, err := likeStore.ToggleCommentLike(ctx, blogID, commentID, user.UserID)
+	if err != nil {
+		handleBlogRepoError(w, "toggle comment like", "Comment not found", err)
+		return
+	}
+	response.JSON(w, http.StatusOK, res)
 }
 
 // CreateComment adds a comment to a blog post for the authenticated user.

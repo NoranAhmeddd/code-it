@@ -15,7 +15,19 @@ import {
   Copy,
   Star,
   AlertCircle,
+  Trophy,
+  CheckCircle,
 } from "lucide-react";
+
+function formatRemaining(targetIso) {
+  if (!targetIso) return "00:00:00";
+  const diffMs = Math.max(0, new Date(targetIso).getTime() - Date.now());
+  const totalSecs = Math.floor(diffMs / 1000);
+  const h = Math.floor(totalSecs / 3600);
+  const m = Math.floor((totalSecs % 3600) / 60);
+  const s = totalSecs % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
 
 const STARTER_CODE = {
   "C++": `#include <bits/stdc++.h>
@@ -35,41 +47,60 @@ int main() {
 };
 
 export default function ProblemDetailPage() {
-  const { id } = useParams();
+  const { id, contestId } = useParams();
   const { currentUser, favorites, toggleFavorite, problems: customProblems } = useApp();
   const viewerUsername = currentUser?.username || "";
 
   const [problem, setProblem] = useState(null);
+  const [contest, setContest] = useState(null);
+  const [, setTick] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [reloadTick, setReloadTick] = useState(0);
+  const [showEditorial, setShowEditorial] = useState(false);
+  const [editorial, setEditorial] = useState(null);
+  const [editorialLoading, setEditorialLoading] = useState(false);
+  const [editorialLoaded, setEditorialLoaded] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
     setError(null);
 
-    api
-      .getProblem(id, { user: viewerUsername, signal: controller.signal })
-      .then((fetched) => {
+    const problemPromise = api.getProblem(id, {
+      user: viewerUsername,
+      signal: controller.signal,
+    });
+    const contestPromise = contestId
+      ? api.getContest(contestId, { user: viewerUsername, signal: controller.signal })
+      : Promise.resolve(null);
+
+    Promise.all([problemPromise, contestPromise])
+      .then(([fetched, fetchedContest]) => {
+        if (controller.signal.aborted) return;
         if (fetched) {
           setProblem(fetched);
         } else {
-          const localMatch = customProblems?.find(
-            (p) => p.id === id && p.isCustom,
-          );
+          const localMatch = customProblems?.find((p) => p.id === id && p.isCustom);
           setProblem(localMatch || null);
         }
+        setContest(fetchedContest || null);
         setLoading(false);
       })
       .catch((err) => {
-        if (err.name === "AbortError") return;
+        if (err.name === "AbortError" || controller.signal.aborted) return;
         setError(err.message || "Failed to load problem details.");
         setLoading(false);
       });
 
     return () => controller.abort();
-  }, [id, viewerUsername, customProblems, reloadTick]);
+  }, [id, contestId, viewerUsername, customProblems, reloadTick]);
+
+  useEffect(() => {
+    if (!contest || contest.status === "past" || contest.status === "cancelled") return;
+    const timer = setInterval(() => setTick((n) => n + 1), 1000);
+    return () => clearInterval(timer);
+  }, [contest]);
 
   const isFavorite = problem ? favorites?.includes(problem.id) : false;
 
@@ -99,11 +130,13 @@ export default function ProblemDetailPage() {
     }
   }, [viewerUsername]);
 
+  const activeContestCode = contest?.contestCode || contestId || "";
+
   useEffect(() => {
     if (problem?.id) {
-      loadSubmissions(submitterHandle, problem.problemCode || problem.id);
+      loadSubmissions(submitterHandle, problem.problemCode || problem.id, activeContestCode);
     }
-  }, [problem?.id, problem?.problemCode, submitterHandle, loadSubmissions]);
+  }, [problem?.id, problem?.problemCode, submitterHandle, activeContestCode, loadSubmissions]);
 
   const handleLanguageChange = (nextLang) => {
     setLanguage(nextLang);
@@ -112,9 +145,39 @@ export default function ProblemDetailPage() {
     }
   };
 
+  useEffect(() => {
+    setShowEditorial(false);
+    setEditorial(null);
+    setEditorialLoaded(false);
+  }, [id]);
+
+  const handleToggleEditorial = async () => {
+    const next = !showEditorial;
+    setShowEditorial(next);
+    if (next && !editorialLoaded && problem) {
+      setEditorialLoading(true);
+      try {
+        const res = await api.getProblemEditorial(problem.problemCode || problem.id);
+        setEditorial(res);
+      } catch {
+        setEditorial(null);
+      } finally {
+        setEditorialLoading(false);
+        setEditorialLoaded(true);
+      }
+    }
+  };
+
   const handleSubmit = () => {
     if (!problem) return;
-    submitCode(problem.problemCode || problem.id, code, language, problem.title, submitterHandle);
+    submitCode(
+      problem.problemCode || problem.id,
+      code,
+      language,
+      problem.title,
+      submitterHandle,
+      activeContestCode,
+    );
   };
 
   const handleRun = () => {
@@ -181,21 +244,113 @@ export default function ProblemDetailPage() {
     );
   }
 
+  const contestProblems = contest?.problems || [];
+  const currentContestProblem = contestProblems.find(
+    (cp) => cp.id === id || cp.problemCode === problem.problemCode || String(cp.problemId) === String(problem.problemId),
+  );
+  const nowMs = Date.now();
+  const contestStartMs = contest ? new Date(contest.startTime).getTime() : 0;
+  const contestEndMs = contest ? new Date(contest.endTime).getTime() : 0;
+  const contestEffectiveStatus = contest
+    ? contest.status === "cancelled"
+      ? "cancelled"
+      : Number.isFinite(contestEndMs) && nowMs >= contestEndMs
+        ? "past"
+        : Number.isFinite(contestStartMs) && nowMs >= contestStartMs
+          ? "active"
+          : contest.status || "upcoming"
+    : null;
+
+  const isContestProblemSolved = (cp) => {
+    const viewerLower = String(viewerUsername || "").toLowerCase();
+    return (contest?.submissions || []).some(
+      (s) =>
+        (s.problem_code === cp.problemCode || s.problem_id === cp.problemId) &&
+        s.verdict === "AC" &&
+        (!viewerLower || String(s.username || "").toLowerCase() === viewerLower),
+    );
+  };
+
   return (
     <div className="max-w-7xl mx-auto px-4 py-8 space-y-6">
+      {/* Contest Context Bar when opened from a contest */}
+      {contestId && contest && (
+        <div className="cp-card p-4 bg-slate-900/90 border border-blue-500/30 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <Link
+              to={`/contests/${contest.id}`}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition"
+            >
+              <ChevronLeft size={14} />
+              <span>Contest Console</span>
+            </Link>
+            <div className="flex items-center gap-2 text-xs">
+              <Trophy size={15} className="text-amber-400 shrink-0" />
+              <span className="font-bold text-white">{contest.name}</span>
+              <span className="text-[11px] font-mono text-slate-400">({contest.contestCode})</span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            {contestProblems.length > 0 && (
+              <div className="flex items-center gap-1">
+                {contestProblems.map((cp) => {
+                  const isCurrent =
+                    cp.id === id || cp.problemCode === problem.problemCode;
+                  const solved = isContestProblemSolved(cp);
+                  return (
+                    <Link
+                      key={cp.label || cp.id}
+                      to={`/contests/${contest.id}/problems/${cp.id}`}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs font-mono font-bold transition ${
+                        isCurrent
+                          ? "bg-blue-600 text-white shadow-sm"
+                          : solved
+                            ? "bg-emerald-950/70 text-emerald-400 border border-emerald-500/40 hover:bg-emerald-900/60"
+                            : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                      }`}
+                    >
+                      <span>{cp.label || cp.id}</span>
+                      {solved && <CheckCircle size={11} />}
+                    </Link>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs font-mono">
+              {contestEffectiveStatus === "active" ? (
+                <span className="text-rose-400 font-bold">
+                  Remaining: {formatRemaining(contest.endTime)}
+                </span>
+              ) : contestEffectiveStatus === "upcoming" ? (
+                <span className="text-blue-400 font-bold">
+                  Starts In: {formatRemaining(contest.startTime)}
+                </span>
+              ) : contestEffectiveStatus === "cancelled" ? (
+                <span className="text-slate-400">Cancelled</span>
+              ) : (
+                <span className="text-slate-400">Contest Ended</span>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Top Breadcrumb & Resource Limits */}
       <div className="border-b border-slate-800 pb-4 flex flex-wrap items-center justify-between gap-4 text-xs">
         <div className="flex items-center space-x-2">
           <Link
-            to="/problems"
+            to={contestId ? `/contests/${contestId}` : "/problems"}
             className="text-blue-400 hover:underline font-semibold flex items-center space-x-1"
           >
             <ChevronLeft size={15} />
-            <span>Problemset</span>
+            <span>{contestId ? contest?.name || "Contest" : "Problemset"}</span>
           </Link>
           <span className="text-slate-600">/</span>
           <span className="font-bold text-slate-200">
-            {problem.id}. {problem.title}
+            {currentContestProblem?.label ? `${currentContestProblem.label}. ` : `${problem.id}. `}
+            {problem.title}
           </span>
         </div>
 
@@ -326,6 +481,45 @@ export default function ProblemDetailPage() {
               ))}
             </div>
           )}
+
+          {/* Problem Editorial Toggle & Content */}
+          <div className="border-t border-slate-800 pt-4 space-y-3">
+            <button
+              type="button"
+              onClick={handleToggleEditorial}
+              className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-semibold text-blue-400 transition"
+            >
+              {showEditorial ? "Hide Editorial" : "View Editorial"}
+            </button>
+
+            {showEditorial && (
+              <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4 space-y-2 text-xs">
+                {editorialLoading ? (
+                  <p className="text-slate-400">Loading editorial...</p>
+                ) : !editorial ? (
+                  <p className="text-slate-400">No editorial published for this problem yet.</p>
+                ) : (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h4 className="font-bold text-white text-sm">{editorial.title}</h4>
+                      <span className="text-slate-400 font-mono">By {editorial.author}</span>
+                    </div>
+                    {(editorial.timeComplexity || editorial.spaceComplexity) && (
+                      <div className="flex flex-wrap gap-3 font-mono text-[11px] text-slate-400">
+                        {editorial.timeComplexity && <span>Time: {editorial.timeComplexity}</span>}
+                        {editorial.spaceComplexity && (
+                          <span>Space: {editorial.spaceComplexity}</span>
+                        )}
+                      </div>
+                    )}
+                    <div className="text-slate-200 whitespace-pre-line leading-relaxed pt-1">
+                      {editorial.content}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Right Side: Code Editor & Submission Console */}
@@ -335,13 +529,17 @@ export default function ProblemDetailPage() {
             <div className="bg-slate-900 px-4 py-2.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs">
               <div className="flex flex-wrap items-center gap-3">
                 <div className="flex items-center space-x-2">
-                  <span className="text-slate-400 font-medium">Compiler:</span>
+                  <label htmlFor="problem-compiler" className="text-slate-400 font-medium">
+                    Compiler:
+                  </label>
                   <select
+                    id="problem-compiler"
                     value={language}
                     onChange={(e) => handleLanguageChange(e.target.value)}
                     className="bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-slate-200 font-semibold focus:outline-none focus:border-blue-500"
                   >
                     <option value="C++">C++17 (GNU G++)</option>
+                    <option value="Python">Python 3.11</option>
                   </select>
                 </div>
 
@@ -379,6 +577,7 @@ export default function ProblemDetailPage() {
 
             {/* Code Editor */}
             <textarea
+              aria-label="Code editor"
               value={code}
               onChange={(e) => {
                 setCode(e.target.value);
@@ -391,10 +590,14 @@ export default function ProblemDetailPage() {
 
             {/* Custom Input */}
             <div className="p-3 bg-slate-900/60 border-t border-slate-800 text-xs space-y-1.5">
-              <label className="font-semibold text-slate-400 block font-mono text-[11px] uppercase">
+              <label
+                htmlFor="problem-custom-stdin"
+                className="font-semibold text-slate-400 block font-mono text-[11px] uppercase"
+              >
                 Custom Stdin:
               </label>
               <textarea
+                id="problem-custom-stdin"
                 value={customInput}
                 onChange={(e) => setCustomInput(e.target.value)}
                 rows={2}

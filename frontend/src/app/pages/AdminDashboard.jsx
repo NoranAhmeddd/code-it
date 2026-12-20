@@ -1,4 +1,5 @@
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
+import api from "../services/api";
 import {
   LineChart,
   Line,
@@ -67,7 +68,6 @@ export default function AdminDashboard() {
     approveProblem,
     rejectProblem,
     submitProblem,
-    blogs,
     approveBlog,
     rejectBlog,
     submitBlog,
@@ -76,6 +76,35 @@ export default function AdminDashboard() {
     updateUserRole,
     currentUser,
   } = useApp();
+
+  const [blogs, setBlogs] = useState([]);
+  const [blogsLoading, setBlogsLoading] = useState(true);
+  const [blogsError, setBlogsError] = useState("");
+  const [blogActionBusyId, setBlogActionBusyId] = useState(null);
+
+  const loadAdminBlogs = useCallback(async (signal) => {
+    setBlogsLoading(true);
+    setBlogsError("");
+    try {
+      const res = await api.getBlogs({ limit: 100 }, { signal });
+      if (!signal?.aborted) {
+        setBlogs(res.items || []);
+      }
+    } catch (err) {
+      if (err?.name === "AbortError" || signal?.aborted) return;
+      setBlogsError(err.message || "Failed to load blogs.");
+    } finally {
+      if (!signal?.aborted) {
+        setBlogsLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadAdminBlogs(controller.signal);
+    return () => controller.abort();
+  }, [loadAdminBlogs]);
 
   const [activeTab, setActiveTab] = useState("overview"); // 'overview' | 'divs' | 'problems' | 'blogs' | 'users'
   const [toast, setToast] = useState(null);
@@ -181,37 +210,55 @@ export default function AdminDashboard() {
   };
 
   // Blog Handlers
-  const handleApproveBlog = (id, title) => {
-    approveBlog(id);
-    showToast(`Blog "${title}" approved! It is now live in public Blogs & Home.`);
+  const handleApproveBlog = async (id, title) => {
+    setBlogActionBusyId(id);
+    try {
+      await api.updateBlogStatus(id, "approved");
+      setBlogs((prev) => prev.map((b) => (b.id === id ? { ...b, status: "approved" } : b)));
+      approveBlog(id);
+      showToast(`Blog "${title}" approved! It is now live in public Blogs & Home.`);
+    } catch (err) {
+      showToast(err.message || `Failed to approve "${title}".`);
+    } finally {
+      setBlogActionBusyId(null);
+    }
   };
 
-  const handleRejectBlog = (id, title) => {
-    rejectBlog(id);
-    showToast(`Blog "${title}" rejected.`);
+  const handleRejectBlog = async (id, title) => {
+    setBlogActionBusyId(id);
+    try {
+      await api.updateBlogStatus(id, "rejected");
+      setBlogs((prev) => prev.map((b) => (b.id === id ? { ...b, status: "rejected" } : b)));
+      rejectBlog(id);
+      showToast(`Blog "${title}" rejected.`);
+    } catch (err) {
+      showToast(err.message || `Failed to reject "${title}".`);
+    } finally {
+      setBlogActionBusyId(null);
+    }
   };
 
-  const handleCreateDirectBlog = (e) => {
+  const handleCreateDirectBlog = async (e) => {
     e.preventDefault();
     if (!newBlogTitle.trim() || !newBlogContent.trim()) return;
-    submitBlog({
-      id: `blog-${Date.now()}`,
-      title: newBlogTitle.trim(),
-      category: newBlogCategory,
-      author: "admin",
-      authorRating: 3000,
-      date: "Today",
-      summary: newBlogContent.slice(0, 140) + "...",
-      content: newBlogContent,
-      tags: ["announcement", "official"],
-      status: "approved",
-      commentsCount: 0,
-      comments: [],
-    });
-    showToast(`Official Announcement "${newBlogTitle}" published!`);
-    setShowAddBlogModal(false);
-    setNewBlogTitle("");
-    setNewBlogContent("");
+    try {
+      const created = await api.createBlog({
+        title: newBlogTitle.trim(),
+        category: newBlogCategory,
+        summary: newBlogContent.slice(0, 140),
+        content: newBlogContent,
+        tags: ["announcement", "official"],
+        status: "approved",
+      });
+      setBlogs((prev) => [created, ...prev]);
+      submitBlog(created);
+      showToast(`Official Announcement "${newBlogTitle}" published!`);
+      setShowAddBlogModal(false);
+      setNewBlogTitle("");
+      setNewBlogContent("");
+    } catch (err) {
+      showToast(err.message || "Failed to publish blog.");
+    }
   };
 
   // Pending counts

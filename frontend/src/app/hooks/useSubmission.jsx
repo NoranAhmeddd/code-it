@@ -32,12 +32,13 @@ export function useSubmission() {
 
   useEffect(() => stopPolling, [stopPolling]);
 
-  const loadSubmissions = useCallback(async (username, problemCodeOrId) => {
+  const loadSubmissions = useCallback(async (username, problemCodeOrId, contestCode = "") => {
     if (!problemCodeOrId) return [];
     try {
       const list = await api.getSubmissions({
         username: username || "",
         problem: problemCodeOrId,
+        contest: contestCode || undefined,
       });
       setSubmissionHistory(list);
       return list;
@@ -47,7 +48,15 @@ export function useSubmission() {
   }, []);
 
   const pollForJudgeResult = useCallback(
-    (submissionId, username, problemCode, problemTitle, attempt = 0, runId = pollRunIdRef.current) => {
+    (
+      submissionId,
+      username,
+      problemCode,
+      problemTitle,
+      attempt = 0,
+      runId = pollRunIdRef.current,
+      contestCode = "",
+    ) => {
       if (runId !== pollRunIdRef.current || attempt >= MAX_POLL_ATTEMPTS) {
         return;
       }
@@ -58,6 +67,7 @@ export function useSubmission() {
           const list = await api.getSubmissions({
             username,
             problem: problemCode,
+            contest: contestCode || undefined,
           });
           if (runId !== pollRunIdRef.current) return;
 
@@ -84,14 +94,29 @@ export function useSubmission() {
         } catch {
           // Keep polling on transient network errors until max attempts.
         }
-        pollForJudgeResult(submissionId, username, problemCode, problemTitle, attempt + 1, runId);
+        pollForJudgeResult(
+          submissionId,
+          username,
+          problemCode,
+          problemTitle,
+          attempt + 1,
+          runId,
+          contestCode,
+        );
       }, POLL_INTERVAL_MS);
     },
     [addSubmission],
   );
 
   const submitCode = useCallback(
-    async (problemCode, code, language, problemTitle = "", usernameOverride = "") => {
+    async (
+      problemCode,
+      code,
+      language,
+      problemTitle = "",
+      usernameOverride = "",
+      contestCode = "",
+    ) => {
       stopPolling();
       setIsSubmitting(true);
       setSubmitError(null);
@@ -103,6 +128,7 @@ export function useSubmission() {
           problemCode,
           language,
           sourceCode: code,
+          contestCode: contestCode || undefined,
         });
         const enriched = {
           ...created,
@@ -116,7 +142,15 @@ export function useSubmission() {
 
         if (isPendingVerdict(enriched.verdict)) {
           const runId = pollRunIdRef.current;
-          pollForJudgeResult(enriched.id, submitter, problemCode, problemTitle, 0, runId);
+          pollForJudgeResult(
+            enriched.id,
+            submitter,
+            problemCode,
+            problemTitle,
+            0,
+            runId,
+            contestCode,
+          );
         } else if (addSubmission) {
           addSubmission(enriched);
         }
