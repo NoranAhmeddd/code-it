@@ -660,9 +660,7 @@ export const api = {
   },
 
   async getProfile(username, options = {}) {
-    const endpoint = username
-      ? `/api/users/${encodeURIComponent(username)}`
-      : "/api/profile";
+    const endpoint = username ? `/api/users/${encodeURIComponent(username)}` : "/api/profile";
     const data = await requestJSON(endpoint, options);
     return mapBackendProfile(data);
   },
@@ -691,13 +689,9 @@ export const api = {
       payloadInput.hideFriendsAdded !== undefined ||
       payloadInput.hide_friends_added !== undefined
     ) {
-      body.hide_friends_added =
-        payloadInput.hideFriendsAdded ?? payloadInput.hide_friends_added;
+      body.hide_friends_added = payloadInput.hideFriendsAdded ?? payloadInput.hide_friends_added;
     }
-    if (
-      payloadInput.hideWhoAddedMe !== undefined ||
-      payloadInput.hide_who_added_me !== undefined
-    ) {
+    if (payloadInput.hideWhoAddedMe !== undefined || payloadInput.hide_who_added_me !== undefined) {
       body.hide_who_added_me = payloadInput.hideWhoAddedMe ?? payloadInput.hide_who_added_me;
     }
 
