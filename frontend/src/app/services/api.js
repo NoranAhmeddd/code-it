@@ -706,6 +706,54 @@ export const api = {
     return mapBackendProfile(data);
   },
 
+  async getFriends(options = {}) {
+    return requestJSON("/api/friends", options);
+  },
+
+  async getUserFriends(username, options = {}) {
+    return requestJSON(`/api/users/${encodeURIComponent(username)}/friends`, options);
+  },
+
+  async getFriendRequests(options = {}) {
+    return requestJSON("/api/friends/requests", options);
+  },
+
+  async sendFriendRequest(targetUsername, options = {}) {
+    return requestJSON("/api/friends/requests", {
+      ...options,
+      method: "POST",
+      body: { target_username: targetUsername },
+    });
+  },
+
+  async acceptFriendRequest(requesterUsername, options = {}) {
+    return requestJSON(
+      `/api/friends/requests/${encodeURIComponent(requesterUsername)}/accept`,
+      { ...options, method: "POST" },
+    );
+  },
+
+  async rejectFriendRequest(requesterUsername, options = {}) {
+    return requestJSON(
+      `/api/friends/requests/${encodeURIComponent(requesterUsername)}/reject`,
+      { ...options, method: "POST" },
+    );
+  },
+
+  async cancelFriendRequest(targetUsername, options = {}) {
+    return requestJSON(
+      `/api/friends/requests/${encodeURIComponent(targetUsername)}`,
+      { ...options, method: "DELETE" },
+    );
+  },
+
+  async removeFriend(username, options = {}) {
+    return requestJSON(`/api/friends/${encodeURIComponent(username)}`, {
+      ...options,
+      method: "DELETE",
+    });
+  },
+
   async getDashboardStats(options = {}) {
     return requestJSON("/api/dashboard/stats", options);
   },

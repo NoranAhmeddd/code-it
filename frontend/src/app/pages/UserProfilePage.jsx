@@ -1,7 +1,6 @@
-import React, { useState, useMemo, useRef, useEffect } from "react";
+import React, { useState, useMemo, useRef, useEffect, useCallback } from "react";
 import { useParams, Link } from "@/app/router-compat";
-import mockData from "../data/mockData";
-import api from "../services/api";
+import api, { getAuthToken } from "../services/api";
 import {
   getRatingColor,
   formatDate,
@@ -182,10 +181,14 @@ export default function UserProfilePage() {
 function UserProfileContent({ username }) {
   const {
     currentUser,
+    isAuthenticated,
+    authToken,
     updateProfile,
+    setCurrentUserFriends,
     toggleFriend,
     changePassword,
   } = useApp();
+  const activeToken = authToken || getAuthToken();
 
   const [profileData, setProfileData] = useState(null);
   const [profileLoading, setProfileLoading] = useState(true);
@@ -303,10 +306,96 @@ function UserProfileContent({ username }) {
     setSettingsAvatar(user.avatar || "");
   }, [user]);
 
-  // Friends search and add state
+  // Friends search, requests, and action state
   const [friendSearch, setFriendSearch] = useState("");
   const [newFriendHandle, setNewFriendHandle] = useState("");
-  const [friendActionMsg, setFriendActionMsg] = useState("");
+  const [friendActionState, setFriendActionState] = useState({ type: "", text: "" });
+  const [friendActionBusy, setFriendActionBusy] = useState("");
+  const [apiFriends, setApiFriends] = useState(null);
+  const [friendRequests, setFriendRequests] = useState({ incoming: [], outgoing: [] });
+  const [friendRequestsError, setFriendRequestsError] = useState("");
+  const friendMsgTimerRef = useRef(null);
+
+  const showFriendMessage = useCallback((type, text, autoClearMs = 4000) => {
+    if (friendMsgTimerRef.current) {
+      clearTimeout(friendMsgTimerRef.current);
+      friendMsgTimerRef.current = null;
+    }
+    setFriendActionState({ type, text });
+    if (autoClearMs > 0 && type === "success") {
+      friendMsgTimerRef.current = setTimeout(() => {
+        setFriendActionState({ type: "", text: "" });
+        friendMsgTimerRef.current = null;
+      }, autoClearMs);
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (friendMsgTimerRef.current) {
+        clearTimeout(friendMsgTimerRef.current);
+      }
+    };
+  }, []);
+
+  const refreshFriendsAndRequests = useCallback(
+    async (signal) => {
+      if (!targetUser?.username) return;
+      try {
+        const friendsResp =
+          isSelf && isAuthenticated && activeToken
+            ? await api.getFriends({ token: activeToken, signal })
+            : await api.getUserFriends(targetUser.username, { signal });
+        if (signal?.aborted) return;
+        const rows = Array.isArray(friendsResp?.friends) ? friendsResp.friends : [];
+        setApiFriends(
+          rows.map((f) => ({
+            id: String(f.user_id ?? f.username),
+            username: f.username,
+            displayName: f.display_name || f.username,
+            avatar: f.avatar_url || null,
+            rating: f.rating ?? 0,
+            rank: f.rank_title || "Unrated",
+            since: f.since || "",
+          })),
+        );
+        if (isSelf && isAuthenticated && activeToken) {
+          setCurrentUserFriends(rows.map((f) => f.username).filter(Boolean));
+        }
+      } catch (err) {
+        if (err?.name !== "AbortError" && !signal?.aborted) {
+          setApiFriends(null);
+        }
+      }
+
+      if (isAuthenticated && activeToken) {
+        try {
+          const reqs = await api.getFriendRequests({ token: activeToken, signal });
+          if (signal?.aborted) return;
+          setFriendRequestsError("");
+          setFriendRequests({
+            incoming: Array.isArray(reqs?.incoming) ? reqs.incoming : [],
+            outgoing: Array.isArray(reqs?.outgoing) ? reqs.outgoing : [],
+          });
+        } catch (err) {
+          if (err?.name !== "AbortError" && !signal?.aborted) {
+            setFriendRequestsError(err?.message || "Could not load friend requests.");
+          }
+        }
+      } else {
+        setFriendRequests({ incoming: [], outgoing: [] });
+        setFriendRequestsError("");
+      }
+    },
+    [targetUser?.username, isSelf, isAuthenticated, activeToken, setCurrentUserFriends],
+  );
+
+  useEffect(() => {
+    if (profileLoading || profileError || !profileData?.user?.username) return;
+    const controller = new AbortController();
+    refreshFriendsAndRequests(controller.signal);
+    return () => controller.abort();
+  }, [profileLoading, profileError, profileData?.user?.username, refreshFriendsAndRequests]);
 
   // Password fields
   const [currentPassword, setCurrentPassword] = useState("");
@@ -319,7 +408,31 @@ function UserProfileContent({ username }) {
   const [verdictFilter, setVerdictFilter] = useState("ALL");
   const [selectedSubmissionCode, setSelectedSubmissionCode] = useState(null);
 
-  const isFriend = currentUser?.friends?.includes(user.username);
+  const userLower = String(user.username || "").toLowerCase();
+  const myFriendsLower = useMemo(() => {
+    const names = [
+      ...(currentUser?.friends || []),
+      ...(currentUser?.followers || []),
+      ...(isSelf && Array.isArray(apiFriends) ? apiFriends.map((f) => f.username) : []),
+    ];
+    return new Set(names.map((n) => String(n || "").toLowerCase()).filter(Boolean));
+  }, [currentUser?.friends, currentUser?.followers, isSelf, apiFriends]);
+
+  const isFriend = Boolean(userLower) && myFriendsLower.has(userLower);
+  const outgoingPending = useMemo(
+    () =>
+      friendRequests.outgoing.find(
+        (r) => String(r.receiver_username || "").toLowerCase() === userLower,
+      ) || null,
+    [friendRequests.outgoing, userLower],
+  );
+  const incomingPending = useMemo(
+    () =>
+      friendRequests.incoming.find(
+        (r) => String(r.requester_username || "").toLowerCase() === userLower,
+      ) || null,
+    [friendRequests.incoming, userLower],
+  );
 
   // Handle direct file upload from PC
   const handleImageFileUpload = (e) => {
@@ -368,34 +481,24 @@ function UserProfileContent({ username }) {
   const activityStreaks = useMemo(() => getActivityStreaks(dailyActivity), [dailyActivity]);
   const activitySubmissionCount = heatmapDays.reduce((sum, day) => sum + day.count, 0);
 
-  // Helper to map handles to full user objects
-  const mapHandlesToUsers = (handles) => {
-    return (handles || []).map((h) => {
-      const found = mockData.users.find((u) => u.username === h);
-      return (
-        found || {
-          id: `u-${h}`,
-          username: h,
-          displayName: h,
-          rating: 3200,
-          rank: "Grandmaster",
-          country: "International",
-          flag: "🌐",
-          avatar: null,
-          problemsSolved: 1450,
-          streak: 12,
-        }
-      );
-    });
-  };
-
-  // Unified deduplicated "Friends with Me" list
+  // Accepted friends list from the backend (falls back to profile handles without fabricated stats)
   const friendsList = useMemo(() => {
+    if (Array.isArray(apiFriends)) {
+      return apiFriends;
+    }
     const merged = Array.from(
       new Set([...(targetUser?.friends || []), ...(targetUser?.followers || [])]),
     );
-    return mapHandlesToUsers(merged);
-  }, [targetUser?.friends, targetUser?.followers]);
+    return merged.map((h) => ({
+      id: `u-${h}`,
+      username: h,
+      displayName: h,
+      rating: 0,
+      rank: "Unrated",
+      avatar: null,
+      since: "",
+    }));
+  }, [apiFriends, targetUser?.friends, targetUser?.followers]);
 
   const filteredFriends = useMemo(() => {
     if (!friendSearch.trim()) return friendsList;
@@ -403,8 +506,7 @@ function UserProfileContent({ username }) {
     return friendsList.filter(
       (f) =>
         f.username.toLowerCase().includes(q) ||
-        f.displayName?.toLowerCase().includes(q) ||
-        f.country?.toLowerCase().includes(q),
+        f.displayName?.toLowerCase().includes(q),
     );
   }, [friendsList, friendSearch]);
 
@@ -420,14 +522,127 @@ function UserProfileContent({ username }) {
     );
   }
 
-  const handleAddFriendSubmit = (e) => {
+  const handleAddFriendSubmit = async (e) => {
     e.preventDefault();
-    if (!newFriendHandle.trim()) return;
     const handle = newFriendHandle.trim();
-    toggleFriend(handle);
-    setFriendActionMsg(`Friend @${handle} added to your friends list!`);
-    setNewFriendHandle("");
-    setTimeout(() => setFriendActionMsg(""), 3000);
+    if (!handle || friendActionBusy) return;
+    setFriendActionBusy("add");
+    setFriendActionState({ type: "", text: "" });
+    try {
+      const res = await toggleFriend(handle);
+      if (res?.status === "removed") {
+        showFriendMessage("success", `Removed @${handle} from your friends.`);
+      } else {
+        const canonical = res?.request?.receiver_username || handle;
+        showFriendMessage("success", `Friend request sent to @${canonical}.`);
+      }
+      setNewFriendHandle("");
+      await refreshFriendsAndRequests();
+    } catch (err) {
+      showFriendMessage("error", err?.message || `Could not send friend request to @${handle}.`, 0);
+    } finally {
+      setFriendActionBusy("");
+    }
+  };
+
+  const handleAcceptRequest = async (requesterUsername) => {
+    if (!isAuthenticated || !activeToken) {
+      showFriendMessage("error", "Please sign in to accept friend requests.", 0);
+      return;
+    }
+    setFriendActionBusy(`accept:${requesterUsername}`);
+    setFriendActionState({ type: "", text: "" });
+    try {
+      await api.acceptFriendRequest(requesterUsername, { token: activeToken });
+      showFriendMessage("success", `You are now friends with @${requesterUsername}.`);
+      await refreshFriendsAndRequests();
+    } catch (err) {
+      showFriendMessage("error", err?.message || "Failed to accept friend request.", 0);
+    } finally {
+      setFriendActionBusy("");
+    }
+  };
+
+  const handleRejectRequest = async (requesterUsername) => {
+    if (!isAuthenticated || !activeToken) {
+      showFriendMessage("error", "Please sign in to reject friend requests.", 0);
+      return;
+    }
+    setFriendActionBusy(`reject:${requesterUsername}`);
+    setFriendActionState({ type: "", text: "" });
+    try {
+      await api.rejectFriendRequest(requesterUsername, { token: activeToken });
+      showFriendMessage("success", `Declined friend request from @${requesterUsername}.`);
+      await refreshFriendsAndRequests();
+    } catch (err) {
+      showFriendMessage("error", err?.message || "Failed to reject friend request.", 0);
+    } finally {
+      setFriendActionBusy("");
+    }
+  };
+
+  const handleCancelRequest = async (targetUsername) => {
+    if (!isAuthenticated || !activeToken) {
+      showFriendMessage("error", "Please sign in to cancel friend requests.", 0);
+      return;
+    }
+    setFriendActionBusy(`cancel:${targetUsername}`);
+    setFriendActionState({ type: "", text: "" });
+    try {
+      await api.cancelFriendRequest(targetUsername, { token: activeToken });
+      showFriendMessage("success", `Cancelled friend request to @${targetUsername}.`);
+      await refreshFriendsAndRequests();
+    } catch (err) {
+      showFriendMessage("error", err?.message || "Failed to cancel friend request.", 0);
+    } finally {
+      setFriendActionBusy("");
+    }
+  };
+
+  const handleRemoveFriend = async (friendUsername) => {
+    if (!isAuthenticated || !activeToken) {
+      showFriendMessage("error", "Please sign in to remove friends.", 0);
+      return;
+    }
+    setFriendActionBusy(`remove:${friendUsername}`);
+    setFriendActionState({ type: "", text: "" });
+    try {
+      await api.removeFriend(friendUsername, { token: activeToken });
+      showFriendMessage("success", `Removed @${friendUsername} from your friends.`);
+      await refreshFriendsAndRequests();
+    } catch (err) {
+      showFriendMessage("error", err?.message || "Failed to remove friend.", 0);
+    } finally {
+      setFriendActionBusy("");
+    }
+  };
+
+  const handleHeaderFriendAction = async () => {
+    if (friendActionBusy) return;
+    if (!isAuthenticated || !activeToken) {
+      showFriendMessage("error", "Please sign in to send friend requests.", 0);
+      return;
+    }
+    if (isFriend) {
+      await handleRemoveFriend(user.username);
+      return;
+    }
+    if (outgoingPending) {
+      await handleCancelRequest(outgoingPending.receiver_username || user.username);
+      return;
+    }
+    setFriendActionBusy("header");
+    setFriendActionState({ type: "", text: "" });
+    try {
+      const res = await toggleFriend(user.username);
+      const canonical = res?.request?.receiver_username || user.username;
+      showFriendMessage("success", `Friend request sent to @${canonical}.`);
+      await refreshFriendsAndRequests();
+    } catch (err) {
+      showFriendMessage("error", err?.message || "Failed to send friend request.", 0);
+    } finally {
+      setFriendActionBusy("");
+    }
   };
 
   // Handle Profile Update
@@ -512,7 +727,14 @@ function UserProfileContent({ username }) {
         <div className="flex flex-wrap items-center gap-1 sm:gap-1.5 text-xs font-medium">
           {[
             { id: "main", label: "Main Profile", icon: UserIcon },
-            { id: "friends", label: `Friends with Me (${friendsList.length})`, icon: Users },
+            {
+              id: "friends",
+              label:
+                isSelf && friendRequests.incoming.length > 0
+                  ? `Friends (${friendsList.length}) • ${friendRequests.incoming.length} req`
+                  : `Friends with Me (${friendsList.length})`,
+              icon: Users,
+            },
             { id: "submissions", label: `Submissions (${userSubmissions.length})`, icon: FileCode },
             { id: "contests", label: `Past Contests (${pastContests.length})`, icon: Trophy },
             ...(isSelf ? [{ id: "settings", label: "Settings & Security", icon: Settings }] : []),
@@ -590,28 +812,80 @@ function UserProfileContent({ username }) {
                     </h1>
 
                     {!isSelf && (
-                      <button
-                        onClick={() => toggleFriend(user.username)}
-                        className={`inline-flex items-center space-x-1.5 px-3 py-1 rounded-md text-xs font-semibold transition ${
-                          isFriend
-                            ? "bg-emerald-950/40 text-emerald-400 border border-emerald-500/30"
-                            : "bg-blue-600 hover:bg-blue-500 text-white"
-                        }`}
-                      >
-                        {isFriend ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        {incomingPending ? (
                           <>
-                            <UserCheck size={13} />
-                            <span>Friends ✓</span>
+                            <button
+                              type="button"
+                              disabled={Boolean(friendActionBusy)}
+                              onClick={() => handleAcceptRequest(incomingPending.requester_username)}
+                              className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-md text-xs font-semibold transition bg-emerald-600 hover:bg-emerald-500 text-white disabled:opacity-60"
+                            >
+                              <Check size={13} />
+                              <span>Accept Request</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={Boolean(friendActionBusy)}
+                              onClick={() => handleRejectRequest(incomingPending.requester_username)}
+                              className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-md text-xs font-semibold transition bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 disabled:opacity-60"
+                            >
+                              <X size={13} />
+                              <span>Reject</span>
+                            </button>
                           </>
                         ) : (
-                          <>
-                            <UserPlus size={13} />
-                            <span>Add Friend</span>
-                          </>
+                          <button
+                            type="button"
+                            disabled={Boolean(friendActionBusy)}
+                            onClick={handleHeaderFriendAction}
+                            className={`inline-flex items-center space-x-1.5 px-3 py-1 rounded-md text-xs font-semibold transition disabled:opacity-60 ${
+                              isFriend
+                                ? "bg-emerald-950/40 text-emerald-400 border border-emerald-500/30 hover:bg-rose-950/40 hover:text-rose-300 hover:border-rose-500/30"
+                                : outgoingPending
+                                  ? "bg-amber-950/40 text-amber-300 border border-amber-500/30 hover:bg-slate-800"
+                                  : "bg-blue-600 hover:bg-blue-500 text-white"
+                            }`}
+                          >
+                            {isFriend ? (
+                              <>
+                                <UserCheck size={13} />
+                                <span>Friends ✓</span>
+                              </>
+                            ) : outgoingPending ? (
+                              <>
+                                <Clock size={13} />
+                                <span>Request Sent</span>
+                              </>
+                            ) : (
+                              <>
+                                <UserPlus size={13} />
+                                <span>{friendActionBusy === "header" ? "Sending..." : "Add Friend"}</span>
+                              </>
+                            )}
+                          </button>
                         )}
-                      </button>
+                      </div>
                     )}
                   </div>
+
+                  {!isSelf && friendActionState.text && (
+                    <div
+                      role={friendActionState.type === "error" ? "alert" : "status"}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium ${
+                        friendActionState.type === "error"
+                          ? "bg-rose-950/50 text-rose-300 border border-rose-500/30"
+                          : "bg-emerald-950/50 text-emerald-300 border border-emerald-500/30"
+                      }`}
+                    >
+                      {friendActionState.type === "error" ? (
+                        <AlertCircle size={12} />
+                      ) : (
+                        <CheckCircle size={12} />
+                      )}
+                      <span>{friendActionState.text}</span>
+                    </div>
+                  )}
 
                   <div className="text-xs text-slate-300">
                     <span className="font-semibold text-white">{user.displayName}</span>
@@ -972,32 +1246,158 @@ function UserProfileContent({ username }) {
               >
                 <input
                   type="text"
-                  placeholder="Enter a handle to add as friend (e.g. jiangly, ksun48, Um_nik)..."
+                  placeholder="Enter an existing username to send a friend request..."
                   value={newFriendHandle}
                   onChange={(e) => setNewFriendHandle(e.target.value)}
                   className="lum-input flex-1 px-3.5 py-2.5 font-mono text-xs"
                 />
                 <button
                   type="submit"
-                  disabled={!newFriendHandle.trim()}
-                  className="lum-btn-energy px-5 py-2.5 text-xs"
+                  disabled={!newFriendHandle.trim() || friendActionBusy === "add"}
+                  className="lum-btn-energy px-5 py-2.5 text-xs disabled:opacity-60"
                 >
                   <UserPlus size={14} />
-                  <span>Add Friend</span>
+                  <span>{friendActionBusy === "add" ? "Sending..." : "Add Friend"}</span>
                 </button>
               </form>
             )}
 
-            {friendActionMsg && (
+            {friendActionState.text && (
               <div
-                className="p-3.5 rounded-xl text-xs font-semibold flex items-center gap-2"
-                style={{
-                  backgroundColor: "var(--lum-primary-fixed)",
-                  color: "var(--lum-on-primary-fixed)",
-                }}
+                role={friendActionState.type === "error" ? "alert" : "status"}
+                className={`p-3.5 rounded-xl text-xs font-semibold flex items-center gap-2 ${
+                  friendActionState.type === "error"
+                    ? "bg-rose-950/50 text-rose-300 border border-rose-500/30"
+                    : ""
+                }`}
+                style={
+                  friendActionState.type === "error"
+                    ? undefined
+                    : {
+                        backgroundColor: "var(--lum-primary-fixed)",
+                        color: "var(--lum-on-primary-fixed)",
+                      }
+                }
               >
-                <CheckCircle size={15} />
-                <span>{friendActionMsg}</span>
+                {friendActionState.type === "error" ? (
+                  <AlertCircle size={15} />
+                ) : (
+                  <CheckCircle size={15} />
+                )}
+                <span>{friendActionState.text}</span>
+              </div>
+            )}
+
+            {isSelf && friendRequestsError && (
+              <div
+                role="alert"
+                className="p-3.5 rounded-xl text-xs font-medium flex items-center gap-2 bg-rose-950/50 text-rose-300 border border-rose-500/30"
+              >
+                <AlertCircle size={15} />
+                <span>{friendRequestsError}</span>
+              </div>
+            )}
+
+            {isSelf && friendRequests.incoming.length > 0 && (
+              <div
+                className="p-4 rounded-2xl space-y-3 border border-blue-500/20"
+                style={{ backgroundColor: "var(--lum-surface-low)" }}
+              >
+                <h3
+                  className="text-xs font-bold uppercase tracking-wider font-mono flex items-center gap-2"
+                  style={{ color: "var(--lum-ink)" }}
+                >
+                  <UserPlus size={14} className="text-blue-400" />
+                  <span>Incoming Friend Requests ({friendRequests.incoming.length})</span>
+                </h3>
+                <div className="space-y-2">
+                  {friendRequests.incoming.map((req) => (
+                    <div
+                      key={req.friendship_id ?? req.requester_username}
+                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-xl border border-slate-800 bg-slate-950/40"
+                    >
+                      <div className="min-w-0">
+                        <Link
+                          to={`/profile/${req.requester_username}`}
+                          className="font-mono font-bold text-sm text-blue-400 hover:underline"
+                        >
+                          @{req.requester_username}
+                        </Link>
+                        {req.created_at && (
+                          <div className="text-[11px] text-slate-400">
+                            Sent {formatRelativeTime(req.created_at)}
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={Boolean(friendActionBusy)}
+                          onClick={() => handleAcceptRequest(req.requester_username)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white disabled:opacity-60"
+                        >
+                          <Check size={13} />
+                          <span>Accept</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={Boolean(friendActionBusy)}
+                          onClick={() => handleRejectRequest(req.requester_username)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 disabled:opacity-60"
+                        >
+                          <X size={13} />
+                          <span>Reject</span>
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {isSelf && friendRequests.outgoing.length > 0 && (
+              <div
+                className="p-4 rounded-2xl space-y-3 border border-slate-800"
+                style={{ backgroundColor: "var(--lum-surface-low)" }}
+              >
+                <h3
+                  className="text-xs font-bold uppercase tracking-wider font-mono flex items-center gap-2"
+                  style={{ color: "var(--lum-ink)" }}
+                >
+                  <Clock size={14} className="text-amber-400" />
+                  <span>Sent Pending Requests ({friendRequests.outgoing.length})</span>
+                </h3>
+                <div className="space-y-2">
+                  {friendRequests.outgoing.map((req) => (
+                    <div
+                      key={req.friendship_id ?? req.receiver_username}
+                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-xl border border-slate-800 bg-slate-950/40"
+                    >
+                      <div className="min-w-0">
+                        <Link
+                          to={`/profile/${req.receiver_username}`}
+                          className="font-mono font-bold text-sm text-amber-300 hover:underline"
+                        >
+                          @{req.receiver_username}
+                        </Link>
+                        {req.created_at && (
+                          <div className="text-[11px] text-slate-400">
+                            Pending since {formatRelativeTime(req.created_at)}
+                          </div>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={Boolean(friendActionBusy)}
+                        onClick={() => handleCancelRequest(req.receiver_username)}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-rose-950/60 hover:text-rose-300 text-slate-200 border border-slate-700 disabled:opacity-60 shrink-0"
+                      >
+                        <X size={13} />
+                        <span>Cancel</span>
+                      </button>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
 
@@ -1013,8 +1413,6 @@ function UserProfileContent({ username }) {
                 </div>
               ) : (
                 filteredFriends.map((f) => {
-                  const isAdded = currentUser?.friends?.includes(f.username);
-
                   return (
                     <div
                       key={f.username}
@@ -1048,17 +1446,16 @@ function UserProfileContent({ username }) {
                             {f.username}
                           </Link>
                           <div
-                            className="text-[11px] flex items-center gap-1.5 mt-0.5"
+                            className="text-[11px] truncate mt-0.5"
                             style={{ color: "var(--lum-ink-muted)" }}
                           >
-                            <CountryFlag country={f.country} className="w-4 h-3" />
-                            <span>{f.country || "International"}</span>
+                            {f.displayName || f.username}
                           </div>
                           <div
                             className="text-[10px] font-mono uppercase mt-0.5"
                             style={{ color: "var(--lum-ink-muted)" }}
                           >
-                            {f.rank || "Coder"}
+                            {f.rank || "Unrated"}
                           </div>
                         </div>
 
@@ -1082,22 +1479,16 @@ function UserProfileContent({ username }) {
                           className="text-[11px] font-mono lum-tabular"
                           style={{ color: "var(--lum-ink-muted)" }}
                         >
-                          Solved:{" "}
-                          <strong style={{ color: "var(--lum-ink)" }}>
-                            {f.problemsSolved || 0}
-                          </strong>
+                          {f.since ? `Friends since ${formatDate(f.since)}` : ""}
                         </span>
 
                         <div className="flex items-center gap-2">
-                          {isSelf && isAdded && (
+                          {isSelf && (
                             <button
                               type="button"
-                              onClick={() => {
-                                toggleFriend(f.username);
-                                setFriendActionMsg(`Removed @${f.username} from friends.`);
-                                setTimeout(() => setFriendActionMsg(""), 3000);
-                              }}
-                              className="lum-btn-secondary px-3 py-1 text-xs"
+                              disabled={Boolean(friendActionBusy)}
+                              onClick={() => handleRemoveFriend(f.username)}
+                              className="lum-btn-secondary px-3 py-1 text-xs disabled:opacity-60"
                             >
                               Unfriend
                             </button>

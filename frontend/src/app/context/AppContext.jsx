@@ -183,17 +183,36 @@ function appReducer(state, action) {
         },
       };
     case "TOGGLE_FRIEND": {
-      const targetHandle = action.payload;
+      const targetHandle = String(action.payload || "").trim();
+      const targetLower = targetHandle.toLowerCase();
       const currentFriends = state.currentUser.friends || [];
-      const hasFriend = currentFriends.includes(targetHandle);
-      const newFriends = hasFriend
-        ? currentFriends.filter((f) => f !== targetHandle)
-        : [...currentFriends, targetHandle];
+      const currentFollowers = state.currentUser.followers || [];
+      const hasFriend = currentFriends.some((f) => String(f).toLowerCase() === targetLower);
+      const hasFollower = currentFollowers.some((f) => String(f).toLowerCase() === targetLower);
+      if (hasFriend || hasFollower) {
+        return {
+          ...state,
+          currentUser: {
+            ...state.currentUser,
+            friends: currentFriends.filter((f) => String(f).toLowerCase() !== targetLower),
+            followers: currentFollowers.filter((f) => String(f).toLowerCase() !== targetLower),
+          },
+        };
+      }
       return {
         ...state,
         currentUser: {
           ...state.currentUser,
-          friends: newFriends,
+          friends: [...currentFriends, targetHandle],
+        },
+      };
+    }
+    case "SET_FRIENDS": {
+      return {
+        ...state,
+        currentUser: {
+          ...state.currentUser,
+          friends: Array.isArray(action.payload) ? action.payload : [],
         },
       };
     }
@@ -428,6 +447,16 @@ export function AppProvider({ children }) {
     } catch {
       // Keep auth user summary if full profile fetch fails or is unavailable
     }
+    try {
+      const data = await api.getFriends({ token, signal });
+      if (signal?.aborted || !Array.isArray(data?.friends)) return;
+      dispatch({
+        type: "SET_FRIENDS",
+        payload: data.friends.map((f) => f.username).filter(Boolean),
+      });
+    } catch {
+      // Keep profile friends if friends endpoint is unavailable
+    }
   }, []);
 
   const loginSuccess = useCallback(
@@ -525,7 +554,38 @@ export function AppProvider({ children }) {
     },
     [state.isAuthenticated, state.authToken, state.currentUser?.username],
   );
-  const toggleFriend = (handle) => dispatch({ type: "TOGGLE_FRIEND", payload: handle });
+  const setCurrentUserFriends = useCallback((usernames) => {
+    dispatch({ type: "SET_FRIENDS", payload: usernames });
+  }, []);
+
+  const toggleFriend = useCallback(
+    async (handle) => {
+      const token = state.authToken || getAuthToken();
+      const handleTrimmed = String(handle || "").trim();
+      if (!handleTrimmed) throw new Error("Username is required.");
+
+      if (!state.isAuthenticated || !token) {
+        throw new Error("Please sign in to send or manage friend requests.");
+      }
+
+      const targetLower = handleTrimmed.toLowerCase();
+      const acceptedHandles = [
+        ...(state.currentUser?.friends || []),
+        ...(state.currentUser?.followers || []),
+      ];
+      const isFriend = acceptedHandles.some((f) => String(f).toLowerCase() === targetLower);
+
+      if (isFriend) {
+        await api.removeFriend(handleTrimmed, { token });
+        dispatch({ type: "TOGGLE_FRIEND", payload: handleTrimmed });
+        return { status: "removed" };
+      }
+
+      const request = await api.sendFriendRequest(handleTrimmed, { token });
+      return { status: request?.status || "pending", request };
+    },
+    [state.isAuthenticated, state.authToken, state.currentUser?.friends, state.currentUser?.followers],
+  );
   const toggleFavorite = (probId) => dispatch({ type: "TOGGLE_FAVORITE", payload: probId });
   const addSubmission = (sub) => dispatch({ type: "ADD_SUBMISSION", payload: sub });
 
@@ -578,6 +638,7 @@ export function AppProvider({ children }) {
     toggleTheme,
     setRole,
     updateProfile,
+    setCurrentUserFriends,
     toggleFriend,
     toggleFavorite,
     addSubmission,
