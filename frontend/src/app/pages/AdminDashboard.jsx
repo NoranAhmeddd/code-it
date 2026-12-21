@@ -81,6 +81,10 @@ export default function AdminDashboard() {
   const [blogsLoading, setBlogsLoading] = useState(true);
   const [blogsError, setBlogsError] = useState("");
   const [blogActionBusyId, setBlogActionBusyId] = useState(null);
+  const [pendingRatingContests, setPendingRatingContests] = useState([]);
+  const [ratingsLoading, setRatingsLoading] = useState(true);
+  const [ratingsError, setRatingsError] = useState("");
+  const [ratingActionBusyId, setRatingActionBusyId] = useState(null);
 
   const loadAdminBlogs = useCallback(async (signal) => {
     setBlogsLoading(true);
@@ -106,7 +110,40 @@ export default function AdminDashboard() {
     return () => controller.abort();
   }, [loadAdminBlogs]);
 
-  const [activeTab, setActiveTab] = useState("overview"); // 'overview' | 'divs' | 'problems' | 'blogs' | 'users'
+  const loadPendingRatingContests = useCallback(async (signal) => {
+    setRatingsLoading(true);
+    setRatingsError("");
+    try {
+      const contests = await api.getContests({ includeAll: true }, { signal });
+      const pending = contests.filter((contest) => {
+        const endTime = Date.parse(contest.endTime);
+        const ended =
+          contest.status === "past" || (Number.isFinite(endTime) && endTime <= Date.now());
+        return (
+          contest.isRated &&
+          String(contest.reviewStatus || "").toLowerCase() === "approved" &&
+          contest.status !== "cancelled" &&
+          ended &&
+          !contest.ratingsFinalized &&
+          contest.participantCount > 0
+        );
+      });
+      if (!signal?.aborted) setPendingRatingContests(pending);
+    } catch (err) {
+      if (err?.name === "AbortError" || signal?.aborted) return;
+      setRatingsError(err.message || "Failed to load contests awaiting rating confirmation.");
+    } finally {
+      if (!signal?.aborted) setRatingsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadPendingRatingContests(controller.signal);
+    return () => controller.abort();
+  }, [loadPendingRatingContests]);
+
+  const [activeTab, setActiveTab] = useState("overview"); // 'overview' | 'divs' | 'problems' | 'blogs' | 'users' | 'ratings'
   const [toast, setToast] = useState(null);
 
   // Modals
@@ -148,6 +185,24 @@ export default function AdminDashboard() {
   const handleRejectDiv = (id, name) => {
     rejectDiv(id);
     showToast(`Contest Div "${name}" rejected.`);
+  };
+
+  const handleConfirmRatings = async (contest) => {
+    setRatingsError("");
+    setRatingActionBusyId(contest.id);
+    try {
+      const result = await api.finalizeContestRatings(contest.id);
+      setPendingRatingContests((previous) =>
+        previous.filter((pending) => pending.id !== contest.id),
+      );
+      showToast(
+        `Confirmed rating changes for "${contest.name}" (${result?.updates?.length ?? 0} participants).`,
+      );
+    } catch (err) {
+      setRatingsError(err.message || `Failed to confirm ratings for "${contest.name}".`);
+    } finally {
+      setRatingActionBusyId(null);
+    }
   };
 
   const handleCreateDirectDiv = (e) => {
@@ -310,6 +365,7 @@ export default function AdminDashboard() {
             { id: "problems", label: `Problems (${pendingProblems.length} Pending)` },
             { id: "blogs", label: `Blogs (${pendingBlogs.length} Pending)` },
             { id: "users", label: "Users" },
+            { id: "ratings", label: `Ratings (${pendingRatingContests.length} Pending)` },
           ].map((tab) => (
             <button
               type="button"
@@ -958,6 +1014,86 @@ export default function AdminDashboard() {
                 </tbody>
               </table>
             </div>
+          </div>
+        </div>
+      )}
+
+      {activeTab === "ratings" && (
+        <div className="space-y-4">
+          <div className="bg-gray-800 rounded-xl border border-gray-700 p-5 space-y-4">
+            <div className="border-b border-gray-700 pb-3">
+              <h2 className="text-base font-bold text-white flex items-center gap-2">
+                <Trophy size={18} className="text-amber-400" />
+                <span>Pending Contest Rating Changes</span>
+              </h2>
+              <p className="text-xs text-gray-400 mt-1">
+                Review ended rated contests and confirm when their rating changes are ready to apply.
+              </p>
+            </div>
+
+            {ratingsError && (
+              <div className="rounded-lg border border-rose-500/30 bg-rose-950/30 p-3 text-xs text-rose-300">
+                {ratingsError}
+              </div>
+            )}
+
+            {ratingsLoading ? (
+              <p className="py-8 text-center text-xs text-gray-400">Loading pending ratings...</p>
+            ) : pendingRatingContests.length === 0 ? (
+              <p className="py-8 text-center text-xs text-gray-400">
+                No ended rated contests are awaiting confirmation.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead>
+                    <tr className="text-gray-400 border-b border-gray-700 font-mono">
+                      <th className="py-2.5 pr-4">Contest</th>
+                      <th className="py-2.5 pr-4">Contest Code</th>
+                      <th className="py-2.5 pr-4">Ended</th>
+                      <th className="py-2.5 pr-4 text-center">Participants</th>
+                      <th className="py-2.5 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-700/50">
+                    {pendingRatingContests.map((contest) => (
+                      <tr key={contest.id} className="hover:bg-gray-750/50 transition">
+                        <td className="py-3 pr-4 font-semibold text-white">{contest.name}</td>
+                        <td className="py-3 pr-4 font-mono text-gray-300">
+                          {contest.contestCode}
+                        </td>
+                        <td className="py-3 pr-4 text-gray-400">
+                          {new Date(contest.endTime).toLocaleString()}
+                        </td>
+                        <td className="py-3 pr-4 text-center font-mono text-gray-300">
+                          {contest.participantCount}
+                        </td>
+                        <td className="py-3 text-right">
+                          <div className="inline-flex items-center gap-2">
+                            <Link
+                              to={`/contests/${contest.id}`}
+                              className="text-blue-400 hover:underline"
+                            >
+                              Review standings
+                            </Link>
+                            <button
+                              type="button"
+                              disabled={ratingActionBusyId === contest.id}
+                              onClick={() => handleConfirmRatings(contest)}
+                              className="px-2.5 py-1 bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 text-white rounded font-semibold transition"
+                            >
+                              {ratingActionBusyId === contest.id
+                                ? "Confirming..."
+                                : "Confirm ratings"}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </div>
       )}

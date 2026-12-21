@@ -460,4 +460,363 @@ describe("Contest frontend Stage 1 REST integration", () => {
       globalThis.WebSocket = originalWS;
     }
   });
+
+  it("hides Rating delta during an active rated contest and for unrated ended contests", async () => {
+    const pastStart = new Date(Date.now() - 1800_000).toISOString();
+    const futureEnd = new Date(Date.now() + 5400_000).toISOString();
+
+    const fetchMock = vi.fn((url: string) => {
+      if (url.startsWith("/api/contests/LIVE-RATED/participants")) {
+        return jsonResponse({ items: [] });
+      }
+      if (url.startsWith("/api/contests/LIVE-RATED/ratings")) {
+        throw new Error("Should not fetch contest ratings while contest is active");
+      }
+      if (url.startsWith("/api/contests/LIVE-RATED")) {
+        return jsonResponse({
+          contest: {
+            contest_id: 21,
+            contest_code: "LIVE-RATED",
+            contest_name: "Active Rated Round",
+            contest_type: "Div. 2",
+            start_time: pastStart,
+            end_time: futureEnd,
+            duration_minutes: 120,
+            is_rated: true,
+            ratings_finalized: false,
+            scoring_type: "ICPC",
+            review_status: "approved",
+            status: "active",
+            registered: false,
+          },
+          problems: [],
+          standings: [
+            {
+              rank: 1,
+              user_id: 1,
+              username: "spec_user",
+              country_code: "EG",
+              rating: 1520,
+              rank_title: "Specialist",
+              solved: 1,
+              penalty: 10,
+              total_score: 500,
+              problem_results: {},
+            },
+          ],
+          submissions: [],
+        });
+      }
+      if (url.startsWith("/api/contests/UNRATED-PAST/participants")) {
+        return jsonResponse({ items: [] });
+      }
+      if (url.startsWith("/api/contests/UNRATED-PAST/ratings")) {
+        throw new Error("Should not fetch contest ratings for unrated contest");
+      }
+      if (url.startsWith("/api/contests/UNRATED-PAST")) {
+        return jsonResponse({
+          contest: {
+            contest_id: 22,
+            contest_code: "UNRATED-PAST",
+            contest_name: "Practice Unrated Cup",
+            contest_type: "Beginner",
+            start_time: "2026-01-01T10:00:00Z",
+            end_time: "2026-01-01T12:00:00Z",
+            duration_minutes: 120,
+            is_rated: false,
+            ratings_finalized: false,
+            scoring_type: "IOI",
+            review_status: "approved",
+            status: "past",
+            registered: false,
+          },
+          problems: [],
+          standings: [
+            {
+              rank: 1,
+              user_id: 2,
+              username: "exp_user",
+              country_code: "EG",
+              rating: 1700,
+              rank_title: "Expert",
+              solved: 2,
+              penalty: 20,
+              total_score: 200,
+              problem_results: {},
+            },
+          ],
+          submissions: [],
+        });
+      }
+      return jsonResponse({ error: { message: "Not found" } }, 404);
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const { unmount } = render(
+      <AppProvider>
+        <MemoryRouter initialEntries={["/contests/LIVE-RATED"]}>
+          <Routes>
+            <Route path="/contests/:id" element={<ContestDetailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </AppProvider>,
+    );
+
+    expect(await screen.findByText("Active Rated Round")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Standings/i }));
+    expect(await screen.findByText("spec_user")).toBeInTheDocument();
+    expect(screen.getByText("Specialist")).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: /Rating Δ/i })).not.toBeInTheDocument();
+    expect(screen.getByText(/will appear only after the contest ends/i)).toBeInTheDocument();
+    unmount();
+
+    render(
+      <AppProvider>
+        <MemoryRouter initialEntries={["/contests/UNRATED-PAST"]}>
+          <Routes>
+            <Route path="/contests/:id" element={<ContestDetailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </AppProvider>,
+    );
+
+    expect(await screen.findByText("Practice Unrated Cup")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Standings/i }));
+    expect(await screen.findByText("exp_user")).toBeInTheDocument();
+    expect(screen.getByText("Expert")).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: /Rating Δ/i })).not.toBeInTheDocument();
+    expect(screen.getByText(/ratings will not change/i)).toBeInTheDocument();
+  });
+
+  it("shows Rating delta and rank promotion after a rated contest ends and is finalized", async () => {
+    const fetchMock = vi.fn((url: string) => {
+      if (url.startsWith("/api/contests/PAST-RATED/participants")) {
+        return jsonResponse({ items: [] });
+      }
+      if (url.startsWith("/api/contests/PAST-RATED/ratings")) {
+        return jsonResponse({
+          contest_id: 30,
+          contest_code: "PAST-RATED",
+          contest_name: "Finalized Rated Round",
+          is_rated: true,
+          ratings_finalized: true,
+          status: "past",
+          updates: [
+            {
+              user_id: 1,
+              username: "rising_star",
+              rank: 1,
+              expected_rank: 1.8,
+              old_rating: 1590,
+              new_rating: 1620,
+              change: 30,
+              max_rating: 1620,
+              old_rank_title: "Specialist",
+              new_rank_title: "Expert",
+              rank_changed: true,
+            },
+          ],
+        });
+      }
+      if (url.startsWith("/api/contests/PAST-RATED")) {
+        return jsonResponse({
+          contest: {
+            contest_id: 30,
+            contest_code: "PAST-RATED",
+            contest_name: "Finalized Rated Round",
+            contest_type: "Div. 2",
+            start_time: "2026-01-01T10:00:00Z",
+            end_time: "2026-01-01T12:00:00Z",
+            duration_minutes: 120,
+            is_rated: true,
+            ratings_finalized: true,
+            scoring_type: "ICPC",
+            review_status: "approved",
+            status: "past",
+            registered: false,
+          },
+          problems: [],
+          standings: [
+            {
+              rank: 1,
+              user_id: 1,
+              username: "rising_star",
+              country_code: "EG",
+              rating: 1620,
+              rank_title: "Expert",
+              old_rating: 1590,
+              new_rating: 1620,
+              rating_change: 30,
+              old_rank_title: "Specialist",
+              new_rank_title: "Expert",
+              rank_changed: true,
+              solved: 3,
+              penalty: 45,
+              total_score: 1500,
+              problem_results: {},
+            },
+          ],
+          submissions: [],
+        });
+      }
+      return jsonResponse({ error: { message: "Not found" } }, 404);
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    render(
+      <AppProvider>
+        <MemoryRouter initialEntries={["/contests/PAST-RATED"]}>
+          <Routes>
+            <Route path="/contests/:id" element={<ContestDetailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </AppProvider>,
+    );
+
+    expect(await screen.findByText("Finalized Rated Round")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Standings/i }));
+    expect(await screen.findByRole("columnheader", { name: /Rating Δ/i })).toBeInTheDocument();
+    expect(screen.getByText("+30")).toBeInTheDocument();
+    expect(screen.getByText("1590")).toBeInTheDocument();
+    expect(screen.getByText("1620")).toBeInTheDocument();
+    expect(screen.getByText("Specialist")).toBeInTheDocument();
+    expect(screen.getAllByText("Expert").length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("allows Admin to finalize ratings for an ended unfinalized rated contest", async () => {
+    localStorage.setItem("codearena_token", "admin-jwt");
+    let finalized = false;
+
+    const fetchMock = vi.fn((url: string, init?: RequestInit) => {
+      if (url === "/api/auth/me") {
+        return jsonResponse({
+          user: {
+            user_id: 99,
+            username: "admin_demo",
+            role: "Admin",
+            is_active: true,
+            rating: 2100,
+          },
+        });
+      }
+      if (url === "/api/contests/END-PEND/ratings" && init?.method === "POST") {
+        finalized = true;
+        return jsonResponse({
+          contest_id: 31,
+          contest_code: "END-PEND",
+          contest_name: "Ended Pending Round",
+          is_rated: true,
+          ratings_finalized: true,
+          status: "past",
+          updates: [
+            {
+              user_id: 1,
+              username: "coder_one",
+              rank: 1,
+              old_rating: 1500,
+              new_rating: 1516,
+              change: 16,
+              max_rating: 1516,
+              old_rank_title: "Specialist",
+              new_rank_title: "Specialist",
+              rank_changed: false,
+            },
+          ],
+        });
+      }
+      if (url.startsWith("/api/contests/END-PEND/ratings")) {
+        return jsonResponse({
+          contest_id: 31,
+          contest_code: "END-PEND",
+          contest_name: "Ended Pending Round",
+          is_rated: true,
+          ratings_finalized: finalized,
+          status: "past",
+          updates: finalized
+            ? [
+                {
+                  user_id: 1,
+                  username: "coder_one",
+                  rank: 1,
+                  old_rating: 1500,
+                  new_rating: 1516,
+                  change: 16,
+                  max_rating: 1516,
+                  old_rank_title: "Specialist",
+                  new_rank_title: "Specialist",
+                  rank_changed: false,
+                },
+              ]
+            : [],
+        });
+      }
+      if (url.startsWith("/api/contests/END-PEND/participants")) {
+        return jsonResponse({ items: [] });
+      }
+      if (url.startsWith("/api/contests/END-PEND")) {
+        return jsonResponse({
+          contest: {
+            contest_id: 31,
+            contest_code: "END-PEND",
+            contest_name: "Ended Pending Round",
+            contest_type: "Div. 2",
+            start_time: "2026-01-01T10:00:00Z",
+            end_time: "2026-01-01T12:00:00Z",
+            duration_minutes: 120,
+            is_rated: true,
+            ratings_finalized: finalized,
+            scoring_type: "ICPC",
+            review_status: "approved",
+            status: "past",
+            registered: false,
+          },
+          problems: [],
+          standings: [
+            {
+              rank: 1,
+              user_id: 1,
+              username: "coder_one",
+              country_code: "EG",
+              rating: finalized ? 1516 : 1500,
+              rank_title: "Specialist",
+              old_rating: finalized ? 1500 : undefined,
+              new_rating: finalized ? 1516 : undefined,
+              rating_change: finalized ? 16 : undefined,
+              solved: 1,
+              penalty: 10,
+              total_score: 500,
+              problem_results: {},
+            },
+          ],
+          submissions: [],
+        });
+      }
+      return jsonResponse({ error: { message: "Not found" } }, 404);
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    render(
+      <AppProvider>
+        <MemoryRouter initialEntries={["/contests/END-PEND"]}>
+          <Routes>
+            <Route path="/contests/:id" element={<ContestDetailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </AppProvider>,
+    );
+
+    expect(await screen.findByText("Ended Pending Round")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Standings/i }));
+
+    const btn = await screen.findByRole("button", { name: "Confirm Rating Changes" });
+    fireEvent.click(btn);
+
+    expect(await screen.findByText("+16")).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(
+        ([url, init]) =>
+          url === "/api/contests/END-PEND/ratings" && (init as RequestInit)?.method === "POST",
+      ),
+    ).toBe(true);
+  });
 });

@@ -170,9 +170,20 @@ export default function ContestsPage() {
                     >
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#e3beba] pb-4">
                         <div className="space-y-1.5">
-                          <div className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full bg-white/80 text-[#755754] border border-[#e3beba] text-[11px] font-mono font-semibold uppercase tracking-wider">
-                            <Radio size={12} className="animate-pulse" />
-                            <span>Live Contest Underway</span>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <div className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full bg-white/80 text-[#755754] border border-[#e3beba] text-[11px] font-mono font-semibold uppercase tracking-wider">
+                              <Radio size={12} className="animate-pulse" />
+                              <span>Live Contest Underway</span>
+                            </div>
+                            <span
+                              className={`inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-mono font-semibold uppercase border ${
+                                c.isRated
+                                  ? "bg-[#d9e7cd] text-[#2f3c29] border-[#bdcbb2]"
+                                  : "bg-white/70 text-[#656960] border-[#c5c8be]"
+                              }`}
+                            >
+                              {c.isRated ? "Rated" : "Unrated"}
+                            </span>
                           </div>
                           <h2 className="arena-display text-2xl font-extrabold text-[#2b1614] tracking-tight mt-1">
                             {c.name}
@@ -308,9 +319,20 @@ export default function ContestsPage() {
                       >
                         <div className="space-y-2.5">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="lum-chip lum-chip-water font-mono text-[10px] uppercase">
-                              {c.type}
-                            </span>
+                            <div className="flex items-center gap-2">
+                              <span className="lum-chip lum-chip-water font-mono text-[10px] uppercase">
+                                {c.type}
+                              </span>
+                              <span
+                                className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold uppercase border ${
+                                  c.isRated
+                                    ? "bg-[#d9e7cd] text-[#2f3c29] border-[#bdcbb2]"
+                                    : "bg-slate-100 text-[#656960] border-[#c5c8be]"
+                                }`}
+                              >
+                                {c.isRated ? "Rated" : "Unrated"}
+                              </span>
+                            </div>
                             <span
                               className="font-mono lum-tabular text-[11px]"
                               style={{ color: "var(--lum-ink-muted)" }}
@@ -436,13 +458,21 @@ export default function ContestsPage() {
                             {c.yourRank ? `#${c.yourRank}` : "—"}
                           </td>
                           <td className="text-center font-mono arena-tabular font-bold text-xs">
-                            {c.ratingChange != null ? (
+                            {!c.isRated ? (
+                              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-[#656960] border border-[#c5c8be]">
+                                Unrated
+                              </span>
+                            ) : c.ratingChange != null ? (
                               <span
                                 className={
                                   c.ratingChange >= 0 ? "text-[#2e6b3e]" : "text-[#ba1a1a]"
                                 }
                               >
                                 {c.ratingChange >= 0 ? `+${c.ratingChange}` : c.ratingChange}
+                              </span>
+                            ) : c.registered && !c.ratingsFinalized ? (
+                              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+                                Pending
                               </span>
                             ) : (
                               <span className="text-[#656960]">—</span>

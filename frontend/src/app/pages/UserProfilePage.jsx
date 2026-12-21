@@ -2,7 +2,9 @@ import React, { useState, useMemo, useRef, useEffect, useCallback } from "react"
 import { useParams, Link } from "@/app/router-compat";
 import api, { getAuthToken } from "../services/api";
 import {
+  getCodeforcesRankColor,
   getRatingColor,
+  getRankTitle,
   formatDate,
   formatRelativeTime,
   getVerdictColor,
@@ -800,7 +802,9 @@ function UserProfileContent({ username }) {
                 </div>
 
                 <div className="space-y-2">
-                  <div className="text-xs uppercase font-mono tracking-wider font-bold text-red-500">
+                  <div
+                    className={`text-xs uppercase font-mono tracking-wider font-bold ${getCodeforcesRankColor(user.rating)}`}
+                  >
                     {user.rank || "Unranked"}
                   </div>
 
@@ -980,7 +984,10 @@ function UserProfileContent({ username }) {
                   {user.rating}
                 </div>
                 <div className="text-xs text-slate-400 mt-1">
-                  max. <strong className="text-red-500 font-bold">{user.rank || "Unranked"}</strong>
+                  max.{" "}
+                  <strong className={getCodeforcesRankColor(user.maxRating)}>
+                    {getRankTitle(user.maxRating)}
+                  </strong>
                   , <strong className="text-slate-200">{user.maxRating ?? 0}</strong>
                 </div>
                 <div className="text-[11px] text-slate-500 mt-1">

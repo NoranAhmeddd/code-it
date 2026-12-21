@@ -181,13 +181,17 @@ export default function ContestCard({ contest, variant, showRegister = true }) {
           </div>
         </div>
         <div className="text-right">
-          {contest.ratingChange !== undefined && (
-            <span
-              className={`font-mono arena-tabular font-bold text-sm ${contest.ratingChange >= 0 ? "text-emerald-400" : "text-rose-400"}`}
-            >
-              {contest.ratingChange >= 0 ? "+" : ""}
-              {contest.ratingChange}
-            </span>
+          {contest.isRated === false ? (
+            <span className="text-[11px] font-mono text-slate-400">Unrated</span>
+          ) : (
+            contest.ratingChange != null && (
+              <span
+                className={`font-mono arena-tabular font-bold text-sm ${contest.ratingChange >= 0 ? "text-emerald-400" : "text-rose-400"}`}
+              >
+                {contest.ratingChange >= 0 ? "+" : ""}
+                {contest.ratingChange}
+              </span>
+            )
           )}
         </div>
       </div>

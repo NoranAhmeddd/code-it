@@ -4,7 +4,7 @@ import api from "../services/api";
 import { getCountryFlag } from "../data/countries";
 import { useApp } from "../context/AppContext";
 import { useContestStandingsWS } from "../hooks/useContestStandingsWS";
-import { formatDate, getRatingColor } from "../utils/helpers";
+import { formatDate, getRatingColor, getRankTitle } from "../utils/helpers";
 import CodeViewerModal from "../components/CodeViewerModal";
 import {
   Trophy,
@@ -18,6 +18,8 @@ import {
   FileCode,
   AlertCircle,
   Loader2,
+  Award,
+  TrendingUp,
 } from "lucide-react";
 
 function formatRemaining(targetIso) {
@@ -36,6 +38,10 @@ export default function ContestDetailPage() {
 
   const [contest, setContest] = useState(null);
   const [participants, setParticipants] = useState([]);
+  const [ratingUpdates, setRatingUpdates] = useState([]);
+  const [ratingsFinalized, setRatingsFinalized] = useState(false);
+  const [finalizeBusy, setFinalizeBusy] = useState(false);
+  const [finalizeError, setFinalizeError] = useState("");
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [error, setError] = useState("");
@@ -60,11 +66,34 @@ export default function ContestDetailPage() {
         if (!detail) {
           setContest(null);
           setParticipants([]);
+          setRatingUpdates([]);
+          setRatingsFinalized(false);
           setNotFound(true);
           return;
         }
         setContest(detail);
         setParticipants(Array.isArray(parts) ? parts : []);
+
+        const endMsVal = new Date(detail.endTime).getTime();
+        const endedNow =
+          detail.status !== "cancelled" &&
+          (detail.status === "past" || (Number.isFinite(endMsVal) && Date.now() >= endMsVal));
+
+        if (detail.isRated && endedNow) {
+          try {
+            const ratingRes = await api.getContestRatings(id, { signal });
+            const updates = Array.isArray(ratingRes?.updates) ? ratingRes.updates : [];
+            setRatingUpdates(updates);
+            setRatingsFinalized(Boolean(ratingRes?.ratingsFinalized || detail.ratingsFinalized || updates.length > 0));
+          } catch (rErr) {
+            if (rErr?.name === "AbortError" || signal?.aborted) return;
+            setRatingUpdates([]);
+            setRatingsFinalized(Boolean(detail.ratingsFinalized));
+          }
+        } else {
+          setRatingUpdates([]);
+          setRatingsFinalized(false);
+        }
       } catch (err) {
         if (err.name === "AbortError" || signal?.aborted) return;
         setError(err.message || "Failed to load contest details.");
@@ -171,6 +200,31 @@ export default function ContestDetailPage() {
     return Array.from(labels).sort();
   }, [problems, standings]);
 
+  const ratingByUserId = useMemo(() => {
+    const map = new Map();
+    ratingUpdates.forEach((u) => {
+      map.set(u.userId, u);
+    });
+    return map;
+  }, [ratingUpdates]);
+
+  const handleFinalizeRatings = async () => {
+    if (!contest) return;
+    setFinalizeError("");
+    setFinalizeBusy(true);
+    try {
+      const res = await api.finalizeContestRatings(contest.id);
+      const updates = Array.isArray(res?.updates) ? res.updates : [];
+      setRatingUpdates(updates);
+      setRatingsFinalized(true);
+      await loadContestData();
+    } catch (err) {
+      setFinalizeError(err.message || "Failed to finalize contest ratings.");
+    } finally {
+      setFinalizeBusy(false);
+    }
+  };
+
   const handleToggleRegistration = async () => {
     if (!contest) return;
     setRegError("");
@@ -255,6 +309,21 @@ export default function ContestDetailPage() {
           : contest.status || "upcoming";
   const effectiveTab = !hasStarted && activeTab !== "participants" ? "participants" : activeTab;
 
+  const hasEnded = effectiveStatus === "past";
+  const hasFinalizedRatings = Boolean(
+    hasEnded &&
+      contest.isRated &&
+      (ratingsFinalized ||
+        contest.ratingsFinalized ||
+        ratingUpdates.length > 0 ||
+        standings.some((row) => row.ratingChange != null)),
+  );
+  const canFinalizeRatings = Boolean(
+    currentUser &&
+      ["admin", "problem setter"].includes(String(currentUser.role || "").trim().toLowerCase()),
+  );
+  const showRatingsColumns = hasFinalizedRatings;
+
   const canRegister =
     !contest.registered &&
     contest.reviewStatus === "approved" &&
@@ -270,9 +339,20 @@ export default function ContestDetailPage() {
       <div className="cp-card p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-blue-400 font-semibold uppercase tracking-wider">
-            <span>{contest.type || "Rated"} Contest</span>
+            <span>{contest.type || "Contest"}</span>
             <span className="text-slate-600">•</span>
             <span>{contest.scoringType} Rules</span>
+            <span className="text-slate-600">•</span>
+            <span
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] ${
+                contest.isRated
+                  ? "bg-emerald-500/10 text-emerald-300 border-emerald-500/30"
+                  : "bg-slate-800/80 text-slate-400 border-slate-700"
+              }`}
+            >
+              {contest.isRated ? <Award size={11} /> : null}
+              <span>{contest.isRated ? "Rated" : "Unrated"}</span>
+            </span>
             <span className="text-slate-600">•</span>
             <span className="uppercase">{effectiveStatus}</span>
           </div>
@@ -601,6 +681,54 @@ export default function ContestDetailPage() {
             </span>
           </div>
 
+          {/* Rating Status Banner */}
+          {contest.isRated && !hasEnded && (
+            <div className="px-4 py-2.5 border-b border-slate-800 bg-blue-950/20 text-[11px] text-blue-300 flex items-center gap-2">
+              <TrendingUp size={13} className="shrink-0" />
+              <span>
+                Rated contest — rating changes are calculated from final contest rank and current
+                rank tier, and will appear only after the contest ends.
+              </span>
+            </div>
+          )}
+          {!contest.isRated && (
+            <div className="px-4 py-2.5 border-b border-slate-800 bg-slate-900/60 text-[11px] text-slate-400">
+              Unrated contest — standings are recorded, and user ratings will not change.
+            </div>
+          )}
+          {contest.isRated && hasEnded && !hasFinalizedRatings && (
+            <div className="px-4 py-3 border-b border-slate-800 bg-amber-950/20 text-xs text-amber-300 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Clock size={14} className="shrink-0" />
+                <span>
+                  Contest ended — rating changes are pending admin confirmation.
+                </span>
+              </div>
+              {canFinalizeRatings && (
+                <button
+                  type="button"
+                  onClick={handleFinalizeRatings}
+                  disabled={finalizeBusy}
+                  className="cursor-pointer px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold transition"
+                >
+                  {finalizeBusy ? "Confirming..." : "Confirm Rating Changes"}
+                </button>
+              )}
+            </div>
+          )}
+          {finalizeError && (
+            <div className="px-4 py-2.5 border-b border-rose-500/30 bg-rose-950/30 text-xs text-rose-300 flex items-center justify-between gap-2">
+              <span>{finalizeError}</span>
+              <button
+                type="button"
+                onClick={() => setFinalizeError("")}
+                className="font-semibold hover:underline"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
           <div className="overflow-x-auto">
             <table className="cp-table">
               <thead>
@@ -609,6 +737,12 @@ export default function ContestDetailPage() {
                   <th>Competitor</th>
                   <th className="w-16 text-center">Solved</th>
                   <th className="w-20 text-center">Penalty</th>
+                  {showRatingsColumns && (
+                    <>
+                      <th className="w-24 text-center">Rating Δ</th>
+                      <th className="w-40 text-center">Rating</th>
+                    </>
+                  )}
                   {standingColumns.map((letter) => (
                     <th key={letter} className="w-16 text-center">
                       {letter}
@@ -620,7 +754,7 @@ export default function ContestDetailPage() {
                 {filteredStandings.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={4 + standingColumns.length}
+                      colSpan={4 + (showRatingsColumns ? 2 : 0) + standingColumns.length}
                       className="text-center py-8 text-slate-400 text-xs"
                     >
                       {friendsOnly ? (
@@ -639,7 +773,27 @@ export default function ContestDetailPage() {
                     </td>
                   </tr>
                 ) : (
-                  filteredStandings.map((row) => (
+                  filteredStandings.map((row) => {
+                    const ratingInfo = ratingByUserId.get(row.userId);
+                    const delta = showRatingsColumns
+                      ? (row.ratingChange ?? ratingInfo?.change ?? null)
+                      : null;
+                    const oldRating = showRatingsColumns
+                      ? (row.oldRating ?? ratingInfo?.oldRating ?? null)
+                      : null;
+                    const newRating = showRatingsColumns
+                      ? (row.newRating ?? ratingInfo?.newRating ?? null)
+                      : null;
+                    const oldRankTitle =
+                      row.oldRankTitle || ratingInfo?.oldRankTitle || (oldRating != null ? getRankTitle(oldRating) : "");
+                    const newRankTitle =
+                      row.newRankTitle || ratingInfo?.newRankTitle || (newRating != null ? getRankTitle(newRating) : "");
+                    const rankChanged =
+                      Boolean(row.rankChanged || ratingInfo?.rankChanged) &&
+                      Boolean(oldRankTitle && newRankTitle && oldRankTitle !== newRankTitle);
+                    const displayRankTitle = row.rankTitle || getRankTitle(row.rating);
+
+                    return (
                     <tr
                       key={row.userId}
                       className={
@@ -653,13 +807,20 @@ export default function ContestDetailPage() {
                       </td>
 
                       <td>
-                        <div className="flex items-center space-x-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <Link
                             to={`/profile/${row.username}`}
                             className={`font-bold hover:underline ${getRatingColor(row.rating)}`}
                           >
                             {row.username}
                           </Link>
+                          {displayRankTitle && (
+                            <span
+                              className={`text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800/80 border border-slate-700/70 ${getRatingColor(row.rating)}`}
+                            >
+                              {displayRankTitle}
+                            </span>
+                          )}
                           {currentUser?.friends?.includes(row.username) && (
                             <span className="px-1.5 py-0.2 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-[10px] font-mono">
                               Friend
@@ -681,6 +842,54 @@ export default function ContestDetailPage() {
                       <td className="text-center font-mono text-xs text-slate-400">
                         {row.penalty}
                       </td>
+
+                      {showRatingsColumns && (
+                        <>
+                          <td className="text-center font-mono font-bold text-xs">
+                            {delta != null ? (
+                              <span
+                                className={
+                                  delta > 0
+                                    ? "text-emerald-400"
+                                    : delta < 0
+                                      ? "text-rose-400"
+                                      : "text-slate-400"
+                                }
+                              >
+                                {delta > 0 ? `+${delta}` : delta}
+                              </span>
+                            ) : (
+                              <span className="text-slate-500">—</span>
+                            )}
+                          </td>
+                          <td className="text-center font-mono text-[11px]">
+                            {oldRating != null && newRating != null ? (
+                              <div className="flex flex-col items-center gap-0.5">
+                                <span>
+                                  <span className={getRatingColor(oldRating)}>{oldRating}</span>
+                                  <span className="text-slate-500 mx-1">→</span>
+                                  <span className={`font-bold ${getRatingColor(newRating)}`}>
+                                    {newRating}
+                                  </span>
+                                </span>
+                                {rankChanged && (
+                                  <span className="text-[10px] text-slate-400">
+                                    <span className={getRatingColor(oldRating)}>
+                                      {oldRankTitle}
+                                    </span>
+                                    <span className="mx-1">→</span>
+                                    <span className={`font-semibold ${getRatingColor(newRating)}`}>
+                                      {newRankTitle}
+                                    </span>
+                                  </span>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-slate-500">—</span>
+                            )}
+                          </td>
+                        </>
+                      )}
 
                       {standingColumns.map((letter) => {
                         const res = row.problemResults?.[letter];
@@ -714,7 +923,8 @@ export default function ContestDetailPage() {
                         );
                       })}
                     </tr>
-                  ))
+                  );
+                  })
                 )}
               </tbody>
             </table>
@@ -740,6 +950,7 @@ export default function ContestDetailPage() {
                 <tr>
                   <th className="w-20 text-center">User ID</th>
                   <th>Username</th>
+                  <th className="w-40 text-center">Rank Tier</th>
                   <th className="w-28 text-center">Rating</th>
                   <th className="text-right">Registered At</th>
                 </tr>
@@ -747,12 +958,14 @@ export default function ContestDetailPage() {
               <tbody>
                 {participants.length === 0 ? (
                   <tr>
-                    <td colSpan={4} className="text-center py-8 text-slate-400 text-xs">
+                    <td colSpan={5} className="text-center py-8 text-slate-400 text-xs">
                       No participants registered for this contest yet.
                     </td>
                   </tr>
                 ) : (
-                  participants.map((p) => (
+                  participants.map((p) => {
+                    const rankTitle = p.rankTitle || getRankTitle(p.rating);
+                    return (
                     <tr key={p.userId}>
                       <td className="text-center font-mono text-xs text-slate-400">#{p.userId}</td>
                       <td>
@@ -763,12 +976,20 @@ export default function ContestDetailPage() {
                           {p.username}
                         </Link>
                       </td>
+                      <td className="text-center">
+                        <span
+                          className={`text-[11px] font-mono font-semibold ${getRatingColor(p.rating)}`}
+                        >
+                          {rankTitle}
+                        </span>
+                      </td>
                       <td className="text-center font-mono text-xs text-slate-300">{p.rating}</td>
                       <td className="text-right font-mono text-xs text-slate-400">
                         {formatDate(p.registeredAt)}
                       </td>
                     </tr>
-                  ))
+                    );
+                  })
                 )}
               </tbody>
             </table>

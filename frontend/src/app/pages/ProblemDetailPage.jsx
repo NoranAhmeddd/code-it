@@ -132,6 +132,13 @@ export default function ProblemDetailPage() {
   }, [viewerUsername]);
 
   const activeContestCode = contest?.contestCode || contestId || "";
+  const isContestLive = Boolean(
+    contestId &&
+      contest &&
+      contest.status !== "cancelled" &&
+      Date.now() >= new Date(contest.startTime).getTime() &&
+      Date.now() < new Date(contest.endTime).getTime(),
+  );
 
   useEffect(() => {
     if (problem?.id) {
@@ -150,9 +157,19 @@ export default function ProblemDetailPage() {
     setShowEditorial(false);
     setEditorial(null);
     setEditorialLoaded(false);
+    setLeftTab("statement");
   }, [id]);
 
+  useEffect(() => {
+    if (!isContestLive) return;
+    setShowEditorial(false);
+    setEditorial(null);
+    setEditorialLoaded(false);
+    setLeftTab("statement");
+  }, [isContestLive]);
+
   const handleToggleEditorial = async () => {
+    if (isContestLive) return;
     const next = !showEditorial;
     setShowEditorial(next);
     if (next && !editorialLoaded && problem) {
@@ -391,11 +408,12 @@ export default function ProblemDetailPage() {
                 <span className="lum-chip font-mono lum-tabular">
                   Rating: <strong className={getRatingColor(problem.rating)}>{problem.rating}</strong>
                 </span>
-                {(problem.tags || []).map((t) => (
-                  <span key={t} className="lum-chip font-mono text-[10px]">
-                    {t}
-                  </span>
-                ))}
+                {!isContestLive &&
+                  (problem.tags || []).map((t) => (
+                    <span key={t} className="lum-chip font-mono text-[10px]">
+                      {t}
+                    </span>
+                  ))}
               </div>
             </div>
 
@@ -410,19 +428,21 @@ export default function ProblemDetailPage() {
                 <FileText size={12} />
                 <span>Statement</span>
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setLeftTab("editorial");
-                  if (!showEditorial) handleToggleEditorial();
-                }}
-                className={`cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full font-semibold transition ${
-                  leftTab === "editorial" ? "lum-btn-water !rounded-full" : "lum-chip"
-                }`}
-              >
-                <BookOpen size={12} />
-                <span>Editorial</span>
-              </button>
+              {!isContestLive && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLeftTab("editorial");
+                    if (!showEditorial) handleToggleEditorial();
+                  }}
+                  className={`cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full font-semibold transition ${
+                    leftTab === "editorial" ? "lum-btn-water !rounded-full" : "lum-chip"
+                  }`}
+                >
+                  <BookOpen size={12} />
+                  <span>Editorial</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setLeftTab("submissions")}
@@ -557,22 +577,24 @@ export default function ProblemDetailPage() {
                   </div>
                 )}
 
-                <div className="pt-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      handleToggleEditorial();
-                      if (!showEditorial) setLeftTab("editorial");
-                    }}
-                    className="lum-btn-secondary px-4 py-2 text-xs"
-                  >
-                    {showEditorial ? "Hide Editorial" : "View Editorial"}
-                  </button>
-                </div>
+                {!isContestLive && (
+                  <div className="pt-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleToggleEditorial();
+                        if (!showEditorial) setLeftTab("editorial");
+                      }}
+                      className="lum-btn-secondary px-4 py-2 text-xs"
+                    >
+                      {showEditorial ? "Hide Editorial" : "View Editorial"}
+                    </button>
+                  </div>
+                )}
               </>
             )}
 
-            {leftTab === "editorial" && (
+            {leftTab === "editorial" && !isContestLive && (
               <div className="space-y-4 text-xs">
                 <div className="flex items-center justify-between">
                   <h3

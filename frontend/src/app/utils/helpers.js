@@ -60,6 +60,17 @@ export function getRatingColor(rating) {
   return "text-red-500 font-bold";
 }
 
+export function getCodeforcesRankColor(rating) {
+  if (!rating || rating < 1200) return "text-gray-400";
+  if (rating < 1400) return "text-green-500";
+  if (rating < 1600) return "text-teal-400";
+  if (rating < 1900) return "text-blue-400";
+  if (rating < 2100) return "text-purple-400";
+  if (rating < 2400) return "text-orange-400";
+  if (rating < 3000) return "text-red-500";
+  return "text-red-500 font-bold";
+}
+
 export function getRankTitle(rating) {
   if (!rating) return "Unrated";
   if (rating < 1200) return "Newbie";

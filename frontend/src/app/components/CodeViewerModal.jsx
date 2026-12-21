@@ -161,7 +161,7 @@ export default function CodeViewerModal({ submission, onClose }) {
 
   if (!submission) return null;
 
-  const code = submission.code || "// No code content available";
+  const code = submission.code || submission.sourceCode || submission.source_code || "";
   const lines = code.split("\n");
 
   const handleCopy = () => {

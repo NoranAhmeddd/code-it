@@ -1,4 +1,5 @@
 import mockData from "../data/mockData.js";
+import { getRankTitle } from "../utils/helpers.js";
 
 const { contests, contestStandings, courses, lessons, assignments, users } = mockData;
 
@@ -217,6 +218,7 @@ export function mapBackendContest(c) {
     registered: Boolean(c.registered),
     yourRank: c.your_rank ?? null,
     ratingChange: c.rating_change ?? null,
+    ratingsFinalized: Boolean(c.ratings_finalized),
   };
 }
 
@@ -242,10 +244,34 @@ export function mapBackendStandingRow(row) {
     username: row.username,
     country: row.country_code || "",
     rating: row.rating ?? 0,
+    rankTitle: row.rank_title || "",
+    oldRating: row.old_rating ?? null,
+    newRating: row.new_rating ?? null,
+    ratingChange: row.rating_change ?? null,
+    oldRankTitle: row.old_rank_title || "",
+    newRankTitle: row.new_rank_title || "",
+    rankChanged: Boolean(row.rank_changed),
     solved: row.solved ?? 0,
     penalty: row.penalty ?? 0,
     totalScore: row.total_score ?? 0,
     problemResults: row.problem_results || {},
+  };
+}
+
+export function mapBackendContestRatingUpdate(u) {
+  return {
+    userId: u.user_id,
+    username: u.username,
+    rank: u.rank ?? 0,
+    expectedRank: u.expected_rank ?? null,
+    oldRating: u.old_rating ?? 0,
+    newRating: u.new_rating ?? 0,
+    change: u.change ?? 0,
+    maxRating: u.max_rating ?? 0,
+    performance: u.performance ?? null,
+    oldRankTitle: u.old_rank_title || "",
+    newRankTitle: u.new_rank_title || "",
+    rankChanged: Boolean(u.rank_changed),
   };
 }
 
@@ -254,6 +280,7 @@ export function mapBackendParticipant(p) {
     userId: p.user_id,
     username: p.username,
     rating: p.rating ?? 0,
+    rankTitle: p.rank_title || "",
     registeredAt: p.registered_at || "",
   };
 }
@@ -382,7 +409,7 @@ function mapBackendProfile(data) {
       bio: user.bio || "",
       rating: user.rating ?? 0,
       maxRating: user.max_rating ?? 0,
-      rank: user.rank_title || (user.rating ? "" : "Unrated"),
+      rank: user.rank_title || getRankTitle(Number(user.rating) || 0),
       globalRank: user.global_rank ?? 0,
       problemsSolved: user.problems_solved ?? 0,
       contestsParticipated: user.contests_participated ?? 0,
@@ -594,6 +621,9 @@ export const api = {
         contestCode: data?.contest_code || "",
         contestName: data?.contest_name || "",
         scoringType: data?.scoring_type || "ICPC",
+        isRated: Boolean(data?.is_rated),
+        ratingsFinalized: Boolean(data?.ratings_finalized),
+        status: data?.status || "",
         sequence: data?.sequence ?? 0,
         updatedAt: data?.updated_at || "",
         standings: Array.isArray(data?.standings) ? data.standings.map(mapBackendStandingRow) : [],
@@ -615,6 +645,43 @@ export const api = {
       if (err.status === 404) return null;
       throw err;
     }
+  },
+
+  async getContestRatings(id, options = {}) {
+    try {
+      const data = await requestJSON(`/api/contests/${encodeURIComponent(id)}/ratings`, options);
+      return {
+        contestId: data?.contest_id,
+        contestCode: data?.contest_code || "",
+        contestName: data?.contest_name || "",
+        isRated: Boolean(data?.is_rated),
+        ratingsFinalized: Boolean(data?.ratings_finalized),
+        status: data?.status || "",
+        updates: Array.isArray(data?.updates)
+          ? data.updates.map(mapBackendContestRatingUpdate)
+          : [],
+      };
+    } catch (err) {
+      if (err.status === 404) return null;
+      throw err;
+    }
+  },
+
+  async finalizeContestRatings(id, options = {}) {
+    const data = await requestJSON(`/api/contests/${encodeURIComponent(id)}/ratings`, {
+      method: "POST",
+      token: options.token,
+      signal: options.signal,
+    });
+    return {
+      contestId: data?.contest_id,
+      contestCode: data?.contest_code || "",
+      contestName: data?.contest_name || "",
+      isRated: Boolean(data?.is_rated),
+      ratingsFinalized: Boolean(data?.ratings_finalized),
+      status: data?.status || "",
+      updates: Array.isArray(data?.updates) ? data.updates.map(mapBackendContestRatingUpdate) : [],
+    };
   },
 
   async getCourses(filters = {}) {
@@ -727,24 +794,24 @@ export const api = {
   },
 
   async acceptFriendRequest(requesterUsername, options = {}) {
-    return requestJSON(
-      `/api/friends/requests/${encodeURIComponent(requesterUsername)}/accept`,
-      { ...options, method: "POST" },
-    );
+    return requestJSON(`/api/friends/requests/${encodeURIComponent(requesterUsername)}/accept`, {
+      ...options,
+      method: "POST",
+    });
   },
 
   async rejectFriendRequest(requesterUsername, options = {}) {
-    return requestJSON(
-      `/api/friends/requests/${encodeURIComponent(requesterUsername)}/reject`,
-      { ...options, method: "POST" },
-    );
+    return requestJSON(`/api/friends/requests/${encodeURIComponent(requesterUsername)}/reject`, {
+      ...options,
+      method: "POST",
+    });
   },
 
   async cancelFriendRequest(targetUsername, options = {}) {
-    return requestJSON(
-      `/api/friends/requests/${encodeURIComponent(targetUsername)}`,
-      { ...options, method: "DELETE" },
-    );
+    return requestJSON(`/api/friends/requests/${encodeURIComponent(targetUsername)}`, {
+      ...options,
+      method: "DELETE",
+    });
   },
 
   async removeFriend(username, options = {}) {

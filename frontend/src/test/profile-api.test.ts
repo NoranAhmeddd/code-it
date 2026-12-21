@@ -69,6 +69,7 @@ describe("profile API mapping", () => {
       id: "7",
       username: "alice",
       displayName: "Alice",
+      rank: "Specialist",
       globalRank: 3,
       problemsSolved: 2,
     });
